@@ -1,0 +1,241 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ListChecks, Plus, Download, Trash2 } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { apiUrl, deleteJson, getJson, patchJson, postJson, safeGet } from '../lib/http';
+import { Badge, Card, CardHeader, EmptyState, LoadingBlock, PageHeader, DataState } from '../components/ui';
+
+type Priority = 'P0' | 'P1' | 'P2';
+type Status = 'open' | 'in-progress' | 'done';
+
+interface ActionItem {
+  id: string;
+  title: string;
+  module?: string;
+  priority: Priority;
+  owner: string;
+  due: string;
+  status: Status;
+  evidence?: string;
+  createdAt: string;
+}
+
+function normalize(row: any): ActionItem {
+  return {
+    id: String(row?.id ?? ''),
+    title: String(row?.title ?? ''),
+    module: row?.module || undefined,
+    priority: (['P0', 'P1', 'P2'].includes(row?.priority) ? row.priority : 'P1') as Priority,
+    owner: String(row?.owner ?? ''),
+    due: String(row?.due ?? ''),
+    status: (['open', 'in-progress', 'done'].includes(row?.status) ? row.status : 'open') as Status,
+    evidence: row?.evidence || undefined,
+    createdAt: String(row?.created_at ?? row?.createdAt ?? new Date().toISOString()),
+  };
+}
+
+function scoreOf(module: any): number | undefined {
+  if (!module || typeof module !== 'object') return undefined;
+  for (const key of ['score', 'health_score', 'aeo_score', 'international_readiness_score', 'geo_coverage_score', 'schema_score', 'governance_score_0_100', 'ftc_score', 'crawl_priority_score']) {
+    if (typeof module[key] === 'number') return module[key];
+  }
+  return undefined;
+}
+
+export default function ActionCenter() {
+  const { selectedBrand, selectedBrandId, notify } = useApp();
+  const [actions, setActions] = useState<ActionItem[]>([]);
+  const [result, setResult] = useState<any>(null);
+  const [loading, setLoading] = useState(false);
+  const [filter, setFilter] = useState<'all' | Status>('all');
+  const [showNew, setShowNew] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
+  const [newOwner, setNewOwner] = useState('');
+  const [newPriority, setNewPriority] = useState<Priority>('P1');
+  const seededFor = useRef<Set<number>>(new Set());
+
+  const load = useCallback(async (brandId: number) => {
+    const res = await getJson<{ actions?: any[] }>(`/actions/${brandId}`);
+    return (res.actions || []).map(normalize);
+  }, []);
+
+  useEffect(() => {
+    if (!selectedBrandId) return;
+    let live = true;
+    setLoading(true);
+    Promise.all([
+      load(selectedBrandId),
+      safeGet<any>(`/analysis/results/${selectedBrandId}`),
+    ]).then(([rows, r]) => {
+      if (!live) return;
+      setActions(rows);
+      setResult(r && r.status !== 'no_results' ? r : null);
+      setLoading(false);
+    }).catch((err) => {
+      if (!live) return;
+      notify(err instanceof Error ? err.message : 'Could not load action queue', 'error');
+      setLoading(false);
+    });
+    return () => { live = false; };
+  }, [selectedBrandId, load, notify]);
+
+  useEffect(() => {
+    if (!selectedBrandId || !result || loading) return;
+    if (seededFor.current.has(selectedBrandId) || actions.length > 0) return;
+    const sec = result?.sections ?? {};
+    const candidates = Object.entries(sec)
+      .map(([key, module]: any) => ({ key, module, score: scoreOf(module) }))
+      .filter(({ module, score }) => module?.recommendation && (score == null || score < 60))
+      .slice(0, 10);
+    if (!candidates.length) return;
+    seededFor.current.add(selectedBrandId);
+    Promise.all(candidates.map(({ key, module, score }) => postJson(`/actions/${selectedBrandId}`, {
+      title: String(module.recommendation || module.executive_takeaway || `Improve ${key.replace(/_/g, ' ')}`).slice(0, 240),
+      module: key,
+      priority: score != null && score < 30 ? 'P0' : score != null && score < 45 ? 'P1' : 'P2',
+      evidence: `/modules?q=${encodeURIComponent(key)}`,
+      status: 'open',
+    }))).then(() => load(selectedBrandId)).then((rows) => {
+      setActions(rows);
+      if (rows.length) notify(`Seeded ${rows.length} actions from the latest run`, 'success');
+    }).catch(() => undefined);
+  }, [result, selectedBrandId, actions.length, loading, load, notify]);
+
+  const update = (id: string, patch: Partial<ActionItem>) => {
+    const previous = actions;
+    setActions(actions.map((a) => a.id === id ? { ...a, ...patch } : a));
+    if (!selectedBrandId) return;
+    patchJson(`/actions/${selectedBrandId}/${id}`, patch).catch((err) => {
+      setActions(previous);
+      notify(err instanceof Error ? err.message : 'Could not update action', 'error');
+    });
+  };
+
+  const remove = (id: string) => {
+    const previous = actions;
+    setActions(actions.filter((a) => a.id !== id));
+    if (!selectedBrandId) return;
+    deleteJson(`/actions/${selectedBrandId}/${id}`).catch((err) => {
+      setActions(previous);
+      notify(err instanceof Error ? err.message : 'Could not delete action', 'error');
+    });
+  };
+
+  const add = () => {
+    if (!newTitle.trim() || !selectedBrandId) return;
+    const body = { title: newTitle.trim(), priority: newPriority, owner: newOwner, due: '', status: 'open' };
+    postJson<{ action?: any }>(`/actions/${selectedBrandId}`, body).then((res) => {
+      if (res.action) setActions((prev) => [normalize(res.action), ...prev]);
+      setNewTitle(''); setNewOwner(''); setShowNew(false);
+      notify('Action created', 'success');
+    }).catch((err) => notify(err instanceof Error ? err.message : 'Could not create action', 'error'));
+  };
+
+  const filtered = useMemo(() => actions.filter((a) => filter === 'all' || a.status === filter), [actions, filter]);
+  const counts = useMemo(() => ({
+    open: actions.filter((a) => a.status === 'open').length,
+    progress: actions.filter((a) => a.status === 'in-progress').length,
+    done: actions.filter((a) => a.status === 'done').length,
+  }), [actions]);
+
+  const exportApi = (format: 'jira' | 'asana' | 'slack') => {
+    if (!selectedBrandId) return;
+    const ext = format === 'slack' ? 'txt' : 'csv';
+    const a = document.createElement('a');
+    a.href = apiUrl(`/actions/${selectedBrandId}/export?format=${format}`);
+    a.download = `vantage-${format}-actions-${selectedBrand?.domain || 'brand'}.${ext}`;
+    a.click();
+  };
+
+  const exportCsv = () => {
+    const rows = [['Title', 'Module', 'Priority', 'Owner', 'Due', 'Status', 'Evidence'], ...actions.map((a) => [a.title, a.module || '', a.priority, a.owner, a.due, a.status, a.evidence || ''])];
+    const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `vantage-actions-${selectedBrand?.domain || 'brand'}.csv`; a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="Execution"
+        title={<>Action <span className="gradient-text">Center</span></>}
+        subtitle="Turn every recommendation into owned, prioritized work with evidence links and export to CSV or your task tracker."
+        actions={<><button type="button" className="btn btn-ghost" onClick={exportCsv} disabled={!actions.length}><Download size={15} /> Export CSV</button><select className="v-input slim" defaultValue="" disabled={!actions.length} onChange={(e) => { if (e.target.value) exportApi(e.target.value as 'jira' | 'asana' | 'slack'); e.currentTarget.value = ''; }} aria-label="Export to task tracker">
+          <option value="" disabled>Export to…</option>
+          <option value="jira">Jira CSV</option>
+          <option value="asana">Asana CSV</option>
+          <option value="slack">Slack digest</option>
+        </select><button type="button" className="btn btn-primary" onClick={() => setShowNew(true)}><Plus size={15} /> New action</button></>}
+      />
+      {!selectedBrand && <EmptyState title="No brand selected" message="Select a brand to manage its action queue." action={<Link to="/run" className="btn btn-primary">Run analysis</Link>} />}
+      {selectedBrand && loading && <LoadingBlock label="Loading action queue…" />}
+
+      {selectedBrand && !loading && (
+        <>
+          <div className="kpi-grid">
+            <div className="v-kpi tone-indigo"><div className="v-kpi-top"><span className="v-kpi-label">Open</span></div><div className="v-kpi-value">{counts.open}</div></div>
+            <div className="v-kpi tone-cyan"><div className="v-kpi-top"><span className="v-kpi-label">In progress</span></div><div className="v-kpi-value">{counts.progress}</div></div>
+            <div className="v-kpi tone-emerald"><div className="v-kpi-top"><span className="v-kpi-label">Done</span></div><div className="v-kpi-value">{counts.done}</div></div>
+            <div className="v-kpi tone-violet"><div className="v-kpi-top"><span className="v-kpi-label">Total</span></div><div className="v-kpi-value">{actions.length}</div></div>
+          </div>
+
+          {!result && !actions.length && <DataState status="info" title="No recommendations yet" message="Run an analysis so VANTAGE can seed actions from low-scoring modules, or add a manual action." />}
+
+          <Card>
+            <CardHeader
+              title="Action queue"
+              subtitle="Persisted per brand by the API, so owners and status survive reloads and clients."
+              icon={ListChecks}
+              actions={
+                <div className="segmented" role="group" aria-label="Filter actions">
+                  {(['all', 'open', 'in-progress', 'done'] as const).map((f) => (
+                    <button key={f} type="button" className={filter === f ? 'active' : ''} onClick={() => setFilter(f)}>{f}</button>
+                  ))}
+                </div>
+              }
+            />
+            {showNew && (
+              <div className="action-new">
+                <input className="v-input" placeholder="Action title" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} aria-label="Action title" />
+                <input className="v-input" placeholder="Owner" value={newOwner} onChange={(e) => setNewOwner(e.target.value)} aria-label="Owner" />
+                <select className="v-input" value={newPriority} onChange={(e) => setNewPriority(e.target.value as Priority)} aria-label="Priority">
+                  <option value="P0">P0</option><option value="P1">P1</option><option value="P2">P2</option>
+                </select>
+                <button className="btn btn-primary" type="button" onClick={add}>Add</button>
+              </div>
+            )}
+            {filtered.length === 0 ? <EmptyState title="No actions in this view" message="Add an action or change the filter." /> : (
+              <div className="action-list">
+                {filtered.map((a) => (
+                  <article key={a.id} className={`action-row ${a.status === 'done' ? 'done' : ''}`}>
+                    <div className="action-main">
+                      <div className="action-title-line">
+                        <Badge tone={a.priority === 'P0' ? 'bad' : a.priority === 'P1' ? 'warn' : 'info'}>{a.priority}</Badge>
+                        <strong>{a.title}</strong>
+                      </div>
+                      <div className="action-meta">
+                        {a.module && <span>Module: {a.module.replace(/_/g, ' ')}</span>}
+                        {a.evidence && <Link to={a.evidence}>Evidence</Link>}
+                      </div>
+                    </div>
+                    <div className="action-controls">
+                      <input className="v-input slim" placeholder="Owner" value={a.owner} onChange={(e) => update(a.id, { owner: e.target.value })} aria-label={`Owner for ${a.title}`} />
+                      <input className="v-input slim" type="date" value={a.due} onChange={(e) => update(a.id, { due: e.target.value })} aria-label={`Due date for ${a.title}`} />
+                      <select className="v-input slim" value={a.status} onChange={(e) => update(a.id, { status: e.target.value as Status })} aria-label={`Status for ${a.title}`}>
+                        <option value="open">Open</option><option value="in-progress">In progress</option><option value="done">Done</option>
+                      </select>
+                      <button type="button" className="icon-btn danger" onClick={() => remove(a.id)} aria-label={`Delete ${a.title}`}><Trash2 size={15} /></button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </Card>
+        </>
+      )}
+    </>
+  );
+}

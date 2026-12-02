@@ -24,7 +24,7 @@ router = APIRouter()
 STATE_PATH = "data/scheduled_reports.json"
 
 THEMES = {
-    "default": {"brand": "Off-Page SEO Intelligence", "accent": "#4f46e5", "header_bg": "#0f172a"},
+    "default": {"brand": "VANTAGE", "accent": "#4f46e5", "header_bg": "#0f172a"},
     "midnight": {"brand": "Midnight", "accent": "#38bdf8", "header_bg": "#020617"},
     "forest": {"brand": "Forest", "accent": "#22c55e", "header_bg": "#052e16"},
     "crimson": {"brand": "Crimson", "accent": "#ef4444", "header_bg": "#450a0a"},

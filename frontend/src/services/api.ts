@@ -11,6 +11,61 @@ const api = axios.create({
   },
 });
 
+export async function latestAnalysis(brandId: number): Promise<any> {
+  const { data } = await api.get(`/analysis/results/${brandId}`);
+  return data;
+}
+
+export async function runAnalysis(intake: any): Promise<{ job_id: string; brand_id: number }> {
+  const domain = String(intake.domain || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/^www\./, '')
+    .split('/')[0];
+  if (!domain) throw new Error('Enter the brand domain first.');
+
+  const brands = (await api.get('/brands/')).data;
+  let brand = Array.isArray(brands)
+    ? brands.find((b: any) => String(b.domain || '').toLowerCase() === domain)
+    : null;
+  if (!brand) {
+    const split = (s: string) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean);
+    const res = await api.post('/brands/', {
+      name: intake.name || domain.split('.')[0],
+      domain,
+      description: intake.description || '',
+      primary_categories: split(intake.categories),
+      seed_keywords: split(intake.keywords),
+    });
+    brand = res.data;
+  }
+
+  try {
+    await api.post('/intake/brand-schema', {
+      brand_id: brand.id,
+      name: intake.name || domain.split('.')[0],
+      kg_mid: intake.kgMid || '',
+      wikidata_id: intake.wikidataId || '',
+      crunchbase_id: intake.crunchbaseId || '',
+      wikipedia_url: intake.wikipediaUrl || '',
+      description: intake.description || '',
+      primary_categories: String(intake.categories || '').split(',').map((x) => x.trim()).filter(Boolean),
+      seed_keywords: String(intake.keywords || '').split(',').map((x) => x.trim()).filter(Boolean),
+      official_messaging: intake.officialMessaging || null,
+      gsc_property_id: intake.gscProperty || '',
+      ga4_property_id: intake.ga4Id || '',
+      link_graph_providers: intake.linkProviders || [],
+    });
+  } catch {
+    /* non-fatal: analysis can still run on live data */
+  }
+
+  const started = await api.post('/analysis/run-async', { brand_id: brand.id, analysis_type: 'full' }, { timeout: 30000 });
+  const jobId = started.data?.job_id || started.data?.job || `brand-${brand.id}`;
+  return { job_id: jobId, brand_id: brand.id };
+}
+
 // Long-poll helper for background analysis jobs (progress every 2s, up to ~6 min).
 export async function pollAnalysisUntilDone(
   brandId: number,

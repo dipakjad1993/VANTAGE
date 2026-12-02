@@ -1,6 +1,6 @@
 {
-  "name": "offpage-seo-dashboard",
-  "version": "2026.4.0",
+  "name": "vantage-dashboard",
+  "version": "2026.4.1",
   "private": true,
   "scripts": {
     "dev": "vite",

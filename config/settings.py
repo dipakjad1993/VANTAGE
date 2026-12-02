@@ -3,8 +3,8 @@ from typing import Optional
 import os
 
 class Settings(BaseSettings):
-    APP_NAME: str = "Complete Off Page SEO - Entity-First Brand Consensus Engine"
-    APP_VERSION: str = "2026.4.0"
+    APP_NAME: str = "VANTAGE - Entity-First Off-Page Intelligence"
+    APP_VERSION: str = "2026.4.1"
     DEBUG: bool = False
 
     # Postgres optional: DATABASE_URL=postgresql+psycopg2://user:pass@host:5432/db

@@ -27,3 +27,20 @@ jobs:
         run: python scripts/check_version_lock.py
       - name: "Unit tests (tests/ only; manual scripts excluded)"
         run: pytest -q -k "not live" tests/
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: TypeScript strict check
+        run: npx tsc -p tsconfig.json --noEmit
+      - name: Production build
+        run: npm run build

@@ -1,5 +1,4 @@
-import React, { useEffect, useMemo, useState, lazy, Suspense, memo } from 'react';
-import { FixedSizeList as WindowList } from 'react-window';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3, Brain, Network, PenTool, Link2, Mic, Server, ShieldAlert,
   ShieldCheck, Fingerprint, Bug, Database, Globe, FileCode2, Handshake, Gauge, Hash,
@@ -390,7 +389,7 @@ export default function Deliverables({ summary, sections, brandId, brandName, br
       <div className="exec-summary" style={{ paddingBottom: '1.25rem' }}>
         <div className="exec-head">
           <div>
-            <p style={{ margin: 0, fontSize: '0.7rem', fontWeight: 800, letterSpacing: '0.12em', color: 'var(--accent)' }}>OFF-PAGE SEO INTELLIGENCE · 2026 ENTERPRISE REPORT</p>
+            <p style={{ margin: 0, fontSize: '0.7rem', fontWeight: 800, letterSpacing: '0.12em', color: 'var(--accent)' }}>VANTAGE · 2026 ENTERPRISE REPORT</p>
             <h2 className="section-title" style={{ fontSize: '1.6rem', marginTop: '0.3rem' }}>
               Tool Outputs <span className="gradient-text">— The Deliverables Layer</span>
             </h2>

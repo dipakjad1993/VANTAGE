@@ -1249,14 +1249,14 @@ def export_results(brand_id: int, format: str = "json"):
         buf = io.BytesIO()
         doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=ML, rightMargin=MR,
                                 topMargin=15 * mm, bottomMargin=15 * mm,
-                                title=f"Off-Page SEO Intelligence Report - {brand}",
-                                author="Complete Off-Page SEO Engine",
+                                title=f"VANTAGE Report - {brand}",
+                                author="VANTAGE Engine",
                                 subject="Enterprise off-page SEO deliverables + full module appendix")
         story: list = []
 
         def _header_footer(canvas, _doc):
             import os as _os
-            _wl = (_os.environ.get("WHITE_LABEL_BRAND") or "OFF-PAGE SEO INTELLIGENCE").strip() or "OFF-PAGE SEO INTELLIGENCE"
+            _wl = (_os.environ.get("WHITE_LABEL_BRAND") or "VANTAGE").strip() or "VANTAGE"
             canvas.saveState()
             canvas.setStrokeColor(BORDER)
             canvas.setLineWidth(0.5)
@@ -1275,7 +1275,7 @@ def export_results(brand_id: int, format: str = "json"):
 
         # ================= COVER =================
         story.append(Spacer(1, 6 * mm))
-        story.append(Paragraph("OFF-PAGE SEO INTELLIGENCE", ParagraphStyle(
+        story.append(Paragraph("VANTAGE", ParagraphStyle(
             "EKicker", parent=sSmall, fontName="Helvetica-Bold", fontSize=8.5,
             leading=11, textColor=ACCENT)))
         story.append(Paragraph("Enterprise Authority Report", sTitle))
@@ -1758,6 +1758,98 @@ def get_analysis_results(brand_id: int):
         return {"status": "no_results", "message": "No analysis yet."}
     with open(path, "r", encoding="utf-8", errors="replace") as f:
         return json.load(f)
+
+
+def _run_row(brand_id: int, run_id: str, path: str, kind: str) -> dict:
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            data = json.load(f)
+    except Exception:
+        data = {}
+    summary = data.get("summary", {}) if isinstance(data.get("summary"), dict) else {}
+    return {
+        "job_id": run_id,
+        "id": run_id,
+        "brand_id": brand_id,
+        "brand_name": data.get("brand") or data.get("brand_name"),
+        "status": data.get("status") or ("completed" if summary else "unknown"),
+        "created_at": data.get("completed_at") or data.get("started_at"),
+        "score": summary.get("overall_score"),
+        "entity_authority": summary.get("entity_authority"),
+        "modules": len(data.get("sections", {}) or {}),
+        "kind": kind,
+    }
+
+
+@router.get("/runs")
+def list_analysis_runs(brand_id: int | None = None):
+    """List latest + archived run snapshots for the Runs & Deltas surface."""
+    rows: list[dict] = []
+    brand_ids: list[int] = []
+    if brand_id:
+        brand_ids = [brand_id]
+    else:
+        root = "data/run_snapshots"
+        if os.path.isdir(root):
+            for name in os.listdir(root):
+                if name.isdigit():
+                    brand_ids.append(int(name))
+        results_dir = "data/analysis_results"
+        if os.path.isdir(results_dir):
+            for name in os.listdir(results_dir):
+                if name.endswith("_latest.json") and name[:-12].isdigit():
+                    bid = int(name[:-12])
+                    if bid not in brand_ids:
+                        brand_ids.append(bid)
+    for bid in brand_ids:
+        latest = f"data/analysis_results/{bid}_latest.json"
+        if os.path.exists(latest):
+            rows.append(_run_row(bid, f"{bid}:latest", latest, "latest"))
+        snap_dir = f"data/run_snapshots/{bid}"
+        if os.path.isdir(snap_dir):
+            for name in sorted(os.listdir(snap_dir), reverse=True):
+                if not name.endswith(".json"):
+                    continue
+                stem = name[:-5]
+                rows.append(_run_row(bid, f"{bid}:{stem}", os.path.join(snap_dir, name), "snapshot"))
+    rows.sort(key=lambda r: str(r.get("created_at") or ""), reverse=True)
+    return rows[:50]
+
+
+@router.get("/runs/{run_id}")
+def get_analysis_run(run_id: str):
+    """Inspect one snapshot by opaque run id (brand_id:latest / brand_id:stamp)."""
+    if ":" not in run_id:
+        raise HTTPException(status_code=400, detail="run_id must be brand_id:snapshot")
+    bid_raw, name = run_id.split(":", 1)
+    if not bid_raw.isdigit():
+        raise HTTPException(status_code=400, detail="run_id brand must be numeric")
+    bid = int(bid_raw)
+    if name == "latest":
+        path = f"data/analysis_results/{bid}_latest.json"
+    else:
+        safe_name = os.path.basename(name)
+        path = os.path.join("data/run_snapshots", str(bid), f"{safe_name}.json")
+    if not os.path.exists(path):
+        raise HTTPException(status_code=404, detail="Run not found")
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        data = json.load(f)
+    summary = data.get("summary", {}) if isinstance(data.get("summary"), dict) else {}
+    return {
+        "job_id": run_id,
+        "brand_id": bid,
+        "status": data.get("status") or "completed",
+        "started_at": data.get("started_at"),
+        "completed_at": data.get("completed_at"),
+        "score": summary.get("overall_score"),
+        "summary": summary,
+        "sections": data.get("sections", {}),
+        "artifacts": {
+            "pdf": f"/api/v1/analysis/export/{bid}?format=pdf",
+            "csv": f"/api/v1/analysis/export/{bid}?format=csv",
+            "json": f"/api/v1/analysis/export/{bid}?format=json",
+        },
+    }
 
 
 @router.get("/status/{brand_id}")

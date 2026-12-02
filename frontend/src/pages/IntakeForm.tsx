@@ -103,6 +103,8 @@ export const emptyIntake = (): IntakeState => ({
 interface Props {
   value: IntakeState;
   onChange: (v: IntakeState) => void;
+  onSubmit?: () => void;
+  busy?: boolean;
 }
 
 const F = ({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) => (

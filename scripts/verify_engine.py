@@ -232,7 +232,7 @@ def test_api():
 
 def main():
     print("=" * 60)
-    print("  Complete Off-Page SEO Engine - Verification Test")
+    print("  VANTAGE Engine - Verification Test")
     print("=" * 60)
     print()
     
@@ -251,7 +251,7 @@ def main():
     print("=" * 60)
     if all_passed:
         print("  ALL TESTS PASSED!")
-        print("  The Complete Off-Page SEO Engine is ready.")
+        print("  VANTAGE Engine is ready.")
         print()
         print("  To start the server:")
         print("    python scripts/start_server.py")

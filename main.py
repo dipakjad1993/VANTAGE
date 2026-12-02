@@ -25,7 +25,7 @@ from backend.api import (
     pr_outreach, auth as auth_api,
     aio_tracker, zero_click, transcript_pipeline, llms_audit,
     sentiment, source_influence, cwv, billing,
-    link_intersect, reviews_local, scheduled_reports, geo_lift,
+    link_intersect, reviews_local, scheduled_reports, geo_lift, actions,
 )
 
 
@@ -79,6 +79,33 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    if request.url.scheme == "https":
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    # Swagger/ReDoc load CDN assets, so keep CSP off the API docs only.
+    path = request.url.path
+    if not (path.startswith("/docs") or path.startswith("/redoc") or path.startswith("/openapi")):
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; "
+            "script-src 'self' 'unsafe-inline'; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "font-src 'self' data: https://fonts.gstatic.com; "
+            "img-src 'self' data: https:; "
+            "connect-src 'self' https:; "
+            "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+        )
+    return response
+
+
 app.include_router(brands.router, prefix="/api/v1/brands", tags=["Brands"])
 app.include_router(features.router, prefix="/api/v1/features", tags=["Features"])
 app.include_router(campaigns.router, prefix="/api/v1/campaigns", tags=["Campaigns"])
@@ -128,6 +155,7 @@ app.include_router(link_intersect.router, prefix="/api/v1/link-intersect", tags=
 app.include_router(reviews_local.router, prefix="/api/v1/reviews-local", tags=["Reviews & Local Entity"])
 app.include_router(scheduled_reports.router, prefix="/api/v1/scheduled-reports", tags=["Scheduled Reports & Webhooks"])
 app.include_router(geo_lift.router, prefix="/api/v1/geo-lift", tags=["Princeton GEO Lift (Stats/Quotes/Citations)"])
+app.include_router(actions.router, prefix="/api/v1/actions", tags=["Action Center"])
 
 FRONTEND_DIST = Path(__file__).resolve().parent / "frontend" / "dist"
 SPA_HEADERS = {
@@ -137,10 +165,13 @@ SPA_HEADERS = {
 }
 
 
-# ---- Health + API info MUST be registered BEFORE the SPA catch-all ----
-# Otherwise GET /health and GET /api match /{full_path:path} and return HTML.
-@app.get("/api")
-async def api_info():
+def _serve_legacy_static() -> bool:
+    """Legacy static/index.html is deprecated. Emergency flag only."""
+    return os.environ.get("SERVE_LEGACY_STATIC", "false").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _product_meta() -> dict:
+    """Single frontend contract for product identity and engine counts."""
     return {
         "name": settings.APP_NAME,
         "version": settings.APP_VERSION,
@@ -148,10 +179,23 @@ async def api_info():
         "features_count": 35,
         "extended_count": 7,
         "enterprise_sections": 42,
-        "routers": 51,
+        "routers": 50,
         "p0_2026": ["aio-tracker", "zero-click", "transcripts", "llms-audit", "sentiment", "source-influence", "cwv", "link-intersect", "reviews-local", "scheduled-reports", "geo-lift"],
         "search_chain": "SerpAPI -> 7d-cache -> Brave -> Bing Web -> Bing RSS -> ddgs (DDG HTML leg removed v2026.2)",
+        "rule": "Real data only. Missing signals return unavailable; metrics are never fabricated.",
     }
+
+
+# ---- Health + API info MUST be registered BEFORE the SPA catch-all ----
+# Otherwise GET /health and GET /api match /{full_path:path} and return HTML.
+@app.get("/api")
+async def api_info():
+    return _product_meta()
+
+
+@app.get("/api/v1/meta", include_in_schema=False)
+async def product_meta():
+    return _product_meta()
 
 
 @app.get("/health")
@@ -181,9 +225,10 @@ async def root(request: Request):
     index_path = FRONTEND_DIST / "index.html"
     if index_path.is_file():
         return FileResponse(index_path, headers=SPA_HEADERS)
-    static_fallback = Path(__file__).resolve().parent / "static" / "index.html"
-    if static_fallback.is_file():
-        return FileResponse(static_fallback, headers=SPA_HEADERS)
+    if _serve_legacy_static():
+        static_fallback = Path(__file__).resolve().parent / "static" / "index.html"
+        if static_fallback.is_file():
+            return FileResponse(static_fallback, headers=SPA_HEADERS)
     from fastapi.responses import JSONResponse
     return JSONResponse({
         "name": settings.APP_NAME,
@@ -193,6 +238,7 @@ async def root(request: Request):
         "docs": "/docs",
         "health": "/health",
         "analysis": "/api/v1/analysis/run",
+        "legacy_static": "disabled (set SERVE_LEGACY_STATIC=true to enable emergency fallback)",
     })
 
 
@@ -215,9 +261,10 @@ async def serve_frontend(full_path: str):
     index_path = FRONTEND_DIST / "index.html"
     if index_path.is_file():
         return FileResponse(index_path, headers=SPA_HEADERS)
-    static_fallback = Path(__file__).resolve().parent / "static" / "index.html"
-    if static_fallback.is_file():
-        return FileResponse(static_fallback, headers=SPA_HEADERS)
+    if _serve_legacy_static():
+        static_fallback = Path(__file__).resolve().parent / "static" / "index.html"
+        if static_fallback.is_file():
+            return FileResponse(static_fallback, headers=SPA_HEADERS)
     raise HTTPException(status_code=404, detail="Not found (UI not bundled in this image; API is operational — see /docs)")
 
 

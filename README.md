@@ -1,69 +1,132 @@
-# Off-Page SEO Intelligence
+# VANTAGE - Entity-First Off-Page Intelligence
 
-**Live: https://complete-off-page-seo.onrender.com/ · API docs: https://complete-off-page-seo.onrender.com/docs · Health: https://complete-off-page-seo.onrender.com/health**
+**Verified Authority & Narrative Tracking for AI-Generated Entities**
 
-**Entity-First Off-Page Command Center · 35 Modules + 7 Extended + 10 P0 2026 Routers (50 Total) · 42 Sections · Real Data Only · v2026.4.0 Enterprise+ · 23 Tests Green**
+**Live API:** https://complete-off-page-seo.onrender.com/ | **API docs:** https://complete-off-page-seo.onrender.com/docs | **Health:** https://complete-off-page-seo.onrender.com/health
 
-A full-stack, 42-section off-page SEO engine that measures how search engines, LLMs and AI answers perceive, cite and trust your brand entity — **every number is collected live from real public sources. Nothing is fabricated.**
+**v2026.4.1** | **42 sections** | **35 core + 7 extended modules** | **50 API routers** | **Real data only**
 
-> **v2026.4.0 Enterprise+ Hotfix (24 Sep 2026)** — search-chain attribution (`SerpAPI → 7d-cache → Brave → Bing Web → Bing RSS → ddgs`), `llms.txt` scoped to ChatGPT/Perplexity/Claude, `run-async` default, `transcript_pipeline` transcript-first, `aio-tracker` v2, `prompt_tracking` v2, `cwv` CrUX field data, billing/vault guards, `link-intersect` + `disavow.txt`, `reviews-local`, `scheduled-reports`. Live proof: The Hindu — 42 sections, 39 ok / 3 honest-unavailable / 0 errors, Entity Authority 68.3 (B).
-> **v2026.4.1 Deep Autofill (Sep 2026)** — URL autofill now deep-crawls sitemap (22 URLs) + author profiles, TF-IDF keyword mining, deep official-messaging aggregation, spokesperson Wikidata/KG enrichment, competitor Wikidata QIDs, `sc-domain:` auto-suggest. Intake fills 90%+ fields with verified sources.
+VANTAGE is a full-stack, entity-first off-page SEO and AI visibility platform. It audits how search engines, LLMs, RAG systems, newsrooms, knowledge graphs and AI answer engines perceive, cite and trust a brand - and turns those findings into owned, evidence-backed work.
 
-- **Frontend:** React + Vite (TypeScript) — intake → live progress → report
-- **Backend:** Python / FastAPI + SQLAlchemy + SQLite (WAL, non-blocking jobs)
-- **Data layer:** SerpAPI (keyed) → 7d cache → Brave → Bing Web → Bing RSS → `ddgs` + news/Wikipedia/Wikidata/GitHub/HN/Stack Exchange/iTunes/RDAP — all free, no key required
-- **Exports:** CSV/JSON + enterprise PDF (cover + KPIs + charts + Appendix A 42 sections)
+> **Core rule:** every reported metric is collected live from a real public source. Missing data is shown as `unavailable` with a reason. Nothing is fabricated, zero-filled or silently estimated.
 
 ---
 
 ## Table of Contents
 
-1. [Live Demonstration](#live-demonstration)
-2. [The Problem](#the-problem)
-3. [What's Inside — 35 Modules](#whats-inside--the-35-modules)
-4. [Real World Audit — The Hindu](#real-world-audit--the-hindu)
-5. [Screenshots](#screenshots)
+1. [What Changed in v2026.4.1](#what-changed-in-v202641)
+2. [Why VANTAGE](#why-vantage)
+3. [Product Surfaces](#product-surfaces)
+4. [The 42 Sections](#the-42-sections)
+5. [Real-World Audit - The Hindu](#real-world-audit---the-hindu)
 6. [Architecture](#architecture)
 7. [Quick Start](#quick-start)
-8. [Configuration](#configuration--api-keys)
+8. [Configuration](#configuration)
 9. [API Reference](#api-reference)
-10. [Data Integrity](#data-integrity--anti-fabrication-guarantee)
-11. [Project Structure](#project-structure)
-12. [Roadmap](#contributing--roadmap)
-13. [License](#license)
+10. [Security & Governance](#security--governance)
+11. [Data Integrity Guarantees](#data-integrity-guarantees)
+12. [Testing & CI](#testing--ci)
+13. [Deployment](#deployment)
+14. [Project Structure](#project-structure)
+15. [Roadmap](#roadmap)
+16. [License](#license)
 
 ---
 
-## Live Demonstration
+## What Changed in v2026.4.1
 
-Real screenshots from a live 42-section audit of **The Hindu** (`thehindu.com`, Wikidata `Q926175`).
+### Enterprise UI and routing
 
-| Step | Screenshot |
+- Replaced the single-scroll `ToolApp` monolith with a routed React SPA and persistent app shell.
+- Added dedicated surfaces for Overview, AI Visibility, Entity Graph, PR & Mentions, Risk & Compliance, Technical & GEO, Runs & Deltas, Module Explorer, Deliverables, Action Center, Report Builder, Integrations, Settings and Admin.
+- Added canonical routes plus a `/app/*` alias for deployments that mount the SPA under `/app`.
+- Added role views for Executive, SEO Lead, PR/Comms, Risk/Compliance and Workspace Admin.
+- Added shared UI primitives: KPI cards, score rings, data tables, status pills, empty/unavailable states, toasts, theme toggle and evidence drawer.
+
+### Evidence-first reporting
+
+- Every module exposes status, confidence, provider, retrieval time, methodology, limitations, sources and raw evidence.
+- Added a reusable Evidence Drawer for module-level source inspection.
+- Dashboard KPIs now bind to real result fields, including `overall_score`, `entity_authority`, `unlinked_opportunities`, `toxic_backlinks`, `proxy_sov_free`, `modules_ok` and `modules_unavailable`.
+
+### Run history and deltas
+
+- Added `GET /api/v1/analysis/runs?brand_id={id}` for snapshot listing.
+- Added `GET /api/v1/analysis/runs/{brand_id}:latest` and snapshot detail retrieval.
+- Run pages poll by `brand_id`, not job id, and preserve previous-run diffs.
+
+### Persistent Action Center
+
+- Added a server-backed Action Center API:
+  - `GET /api/v1/actions/{brand_id}`
+  - `POST /api/v1/actions/{brand_id}`
+  - `PATCH /api/v1/actions/{brand_id}/{action_id}`
+  - `DELETE /api/v1/actions/{brand_id}/{action_id}`
+  - `GET /api/v1/actions/{brand_id}/export?format=jira|asana|slack`
+- Actions persist per brand, support owner/priority/due/status, and export to Jira CSV, Asana CSV or a Slack digest.
+- Action create/update/delete events are written to the audit log.
+
+### Backend identity and hardening
+
+- Unified product identity under VANTAGE and version `2026.4.1`.
+- Added `/api/v1/meta` with name, version, section count, router count, search chain and product rule.
+- Added security headers: CSP, HSTS over HTTPS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` and `Cross-Origin-Opener-Policy`.
+- Legacy static fallback is gated behind `SERVE_LEGACY_STATIC` and disabled by default.
+
+### CI and release quality
+
+- CI now runs both backend and frontend gates:
+  - Version lock
+  - Anti-fabrication static audit
+  - Lean-import audit
+  - Python 3.11 compatibility gates
+  - Backend tests
+  - Frontend strict TypeScript check
+  - Frontend production build
+- Version lock now validates `2026.4.1` across `README.md`, `config/settings.py` and `frontend/package.json`.
+- Action Center and security-header regression tests added.
+
+---
+
+## Why VANTAGE
+
+Traditional off-page SEO measures one signal at a time, often with demo data. Modern authority is decided by entities:
+
+- Google Knowledge Graph and Wikidata
+- LLM citations across ChatGPT, Claude, Perplexity and Gemini
+- AI Overviews, RAG and answer-engine surfaces
+- Newsrooms, podcasts, video and transcripts
+- GitHub, Hacker News, Stack Exchange and forums
+- Reddit and UGC consensus
+- Technical AI-readiness surfaces such as `llms.txt`, schema, robots and bot governance
+
+VANTAGE audits all 42 surfaces in one run and reports only what it can verify.
+
+---
+
+## Product Surfaces
+
+| Surface | What it does |
 | --- | --- |
-| 1 · Register entity + intake | ![Intake form](docs/screenshots/01-intake-form.png) |
-| 2 · Intake filled (autofill) | ![Intake filled](docs/screenshots/02-intake-filled.png) |
-| 3 · Live 35-module pipeline | ![Running pipeline](docs/screenshots/03-running-pipeline.png) |
-| 3b · Progress with timings | ![Progress detail](docs/screenshots/03b-running-progress-detail.png) |
-| 4 · Executive summary | ![Executive summary](docs/screenshots/04-executive-summary.png) |
-| 5 · Key metrics | ![Summary cards](docs/screenshots/05-summary-cards.png) |
-| 6 · Verified sources | ![Source library](docs/screenshots/06-source-library.png) |
-| 7 · Deliverables | ![Deliverables](docs/screenshots/07-deliverables.png) |
-
-> **Autofill demo:** paste `https://news.abplive.com` → deep crawl (25 pages, sitemap + author profiles) → pre-fills brand name `ABP Live English`, description, official messaging, `34` seed keywords, `11` topical pillars, `12` spokespeople with Wikidata QIDs, `2` competitors with QIDs, `sc-domain:news.abplive.com`.
-
----
-
-## The Problem
-
-Traditional off-page SEO measures one signal at a time with demo data. Modern authority is decided by **entities**: Google Knowledge Graph, LLM citations (ChatGPT/Claude/Perplexity/Gemini), RAG, podcasts/video transcripts, GitHub/forums, newsrooms and AEO surfaces (`llms.txt` — Claude/ChatGPT/Perplexity only; Google ignores it per June 15 2026).
-
-This tool audits **all 42 surfaces at once** with one rule: **only real, verifiable, live-collected signals are reported.**
+| Overview | Executive score, entity authority, risk signals, biggest wins and priority fixes |
+| AI Visibility | AIO/proxy SoV, LLM perception, prompt coverage, sentiment and source evidence |
+| Entity Graph | Wikidata triple coverage, schema/sameAs readiness, author authority and spokespeople |
+| PR & Mentions | PR hooks, unlinked citations, podcast/video opportunities and data PR |
+| Risk & Compliance | Toxic links, PBN signals, negative SEO, FTC disclosure and bot governance |
+| Technical & GEO | GEO/AEO readiness, hreflang, geo citations and crawler governance |
+| Runs & Deltas | Snapshot history, score movement and latest-vs-previous comparison |
+| Module Explorer | Search/filter all 42 sections; open evidence drawer for raw proof |
+| Action Center | Own, prioritize and export remediation tasks; CSV/Jira/Asana/Slack |
+| Report Builder | PDF, CSV, JSON and scheduled-report delivery |
+| Integrations | Provider health, key posture and search fallback chain |
+| Settings | Theme, defaults, workspace and data policy |
+| Admin & Governance | Auth/RBAC readiness, tenant/billing posture and audit checklist |
 
 ---
 
-## What's Inside — The 35 Modules
+## The 42 Sections
 
-Each module returns `ok` or `unavailable` (honest "no data"), plus assessment, metrics, verified sources, recommendations and methodology.
+Each module returns `ok` or `unavailable`, plus assessment, metrics, verified sources, recommendations, confidence and methodology.
 
 <details>
 <summary><strong>Show 35 core modules</strong></summary>
@@ -71,37 +134,37 @@ Each module returns `ok` or `unavailable` (honest "no data"), plus assessment, m
 | # | Module | What it measures |
 | --- | --- | --- |
 | 1 | LLM Co-Mention & Perception | LLM mention accuracy + cited URL verification |
-| 2 | Predictive Digital PR | 14-day news scan → PR hooks with outlet/priority/draft |
+| 2 | Predictive Digital PR | 14-day news scan -> PR hooks with outlet/priority/draft |
 | 3 | Unlinked Citation Converter | Pages mentioning you without linking |
 | 4 | Link Poisoning Radar | Anomalous backlink patterns |
-| 5 | Podcast & Video Finder | RSS feeds & YouTube citing your brand |
+| 5 | Podcast & Video Finder | RSS feeds and YouTube citing your brand |
 | 6 | Vector Co-Location | TF-IDF/cosine brand co-location |
 | 7 | RAG Hallucination Repair | Verifies RAG citations |
-| 8 | Third-Party Consensus | Sentiment & co-mentions |
-| 9 | Agentic Commerce (GEO/AEO) | `llms.txt` / robots AI directives / schema |
+| 8 | Third-Party Consensus | Sentiment and co-mentions |
+| 9 | Agentic Commerce (GEO/AEO) | `llms.txt`, robots AI directives and schema |
 | 10 | Synthetic Network De-Anonymizer | PBN signals + RDAP |
-| 11 | Share-of-Search Simulator | Real SERP share + Monte Carlo scenarios |
-| 12 | Edge-Redirect Salvage | Outbound link/redirect health |
-| 13 | Negative SEO Counter-Measure | Risk terms (scam/fraud/lawsuit) |
-| 14 | GitHub Citation Harvester | GitHub / Stack Overflow / HN refs |
+| 11 | Share-of-Search Simulator | Real SERP share + labeled scenarios |
+| 12 | Edge-Redirect Salvage | Outbound link and redirect health |
+| 13 | Negative SEO Counter-Measure | Risk terms such as scam/fraud/lawsuit |
+| 14 | GitHub Citation Harvester | GitHub, Stack Overflow and HN references |
 | 15 | Transcription Monitor | Podcast/transcript mentions |
 | 16 | Knowledge Graph Arbitrage | Wikidata coverage + competitor monitor |
-| 17 | Telemetry Data-PR | (needs integration) honest unavailable |
-| 18 | Multi-Agent Simulation | Baseline + labeled projections |
+| 17 | Telemetry Data-PR | Honest unavailable until integration exists |
+| 18 | Multi-Agent Simulation | Baseline + clearly labeled projections |
 | 19 | Satellite Entity Radar | Sub-properties to claim |
-| 20 | RAG-Cache Poisoning Defense | Stale/wrong AI citations |
+| 20 | RAG-Cache Poisoning Defense | Stale or wrong AI citations |
 | 21 | Visual Graph Alignment | Structured data + OG images |
-| 22 | APN Proxy | `/api` / `/graphql` / `/openapi.json` probes |
+| 22 | APN Proxy | `/api`, `/graphql` and `/openapi.json` probes |
 | 23 | Co-Citation Graph Decay | Temporal decay |
 | 24 | C2PA Proof Signing | SRI/C2PA signals |
-| 25 | Legal/SEC Risk | Compliance pages + mentions |
+| 25 | Legal/SEC Risk | Compliance pages and mentions |
 | 26 | Geo-IP Localization | Region citations + hreflang |
-| 27 | Zero-Party Data | `/data` / `/research` endpoints |
+| 27 | Zero-Party Data | `/data` and `/research` endpoints |
 | 28 | Passage BERT Evaluator | Content metrics on top pages |
-| 29 | Reddit & Forum Consensus | Reddit/HN/Quora (entity-gated) |
+| 29 | Reddit & Forum Consensus | Reddit/HN/Quora, entity-gated |
 | 30 | Competitor BERT Vectors | Phrase extraction vs competitors |
 | 31 | Agentic API Auditor | Agent protocol scan |
-| 32 | Anchor Entropy Predictor | Shannon entropy (4 classes) + SpamBrain gauge |
+| 32 | Anchor Entropy Predictor | Shannon entropy + SpamBrain gauge |
 | 33 | AI Crawler Pinger | robots/sitemap/IndexNow/AI-bot probe |
 | 34 | FTC Penalty Shield | Sponsored mentions + disclosure checks |
 | 35 | Hreflang Equity Balancer | Hreflang + cannibalization risk |
@@ -109,35 +172,29 @@ Each module returns `ok` or `unavailable` (honest "no data"), plus assessment, m
 </details>
 
 <details>
-<summary><strong>Show extended modules 36–42</strong></summary>
+<summary><strong>Show extended modules 36-42</strong></summary>
 
 | # | Module | What it measures |
 | --- | --- | --- |
 | 36 | AI Bot Crawler Governance | `llms.txt`/robots/ai.txt/ai-plugin + governance score |
-| 37 | Daily Prompt Tracking | Fixed prompts, citation rate, SoV, sentiment |
-| 38 | Knowledge Graph Ops | sameAs → Wikidata → Wikipedia → KG chain |
+| 37 | Daily Prompt Tracking | Fixed prompts, citation rate, SoV and sentiment |
+| 38 | Knowledge Graph Ops | sameAs -> Wikidata -> Wikipedia -> KG chain |
 | 39 | UGC Depth | Reddit/LinkedIn/YouTube/G2/Trustpilot aggregation |
 | 40 | Image + Video Backlinks | Logo usage without attribution |
-| 41 | E-E-A-T Author Graph | SME authority score (publications/credentials/KG/depth) |
+| 41 | E-E-A-T Author Graph | SME authority score |
 | 42 | Proxy Share-of-Voice | 10-prompt SERP proxy SoV (`proxy_sov_free`) |
 
 </details>
 
 ---
 
-## Real World Audit — The Hindu
+## Real-World Audit - The Hindu
 
-**19 Aug 2026** — 35 modules in ~72s, authority **55.9/100**, 3 honest "no data" (LLM keys missing), 15 verified URLs (ePaper dirs, YouTube, sitemaps, 6 podcast feeds, Hacker News threads, Wikipedia).
+**14 Sep 2026 (v2026.3):** 42 sections, **39 ok / 3 honest-unavailable / 0 errors**, Entity Authority **68.3 (B)**, snapshot and diff preserved.
 
-**14 Sep 2026 (v2026.3)** — 42 sections, **39 ok / 3 honest-unavailable / 0 errors, Entity Authority 68.3 (B)** after monolith split; snapshots + diff preserved.
+Verified URL examples: `thehindu.com/llms.txt`, `thehindu.com/sitemap.xml`, `enewspapers.co.in`, `youtube.com/c/TheHinduOfficial`, Wikidata `Q926175` (87.5% triple coverage, 44 sitelinks).
 
-Verified URLs per module (excerpt): `thehindu.com/llms.txt`, `thehindu.com/sitemap.xml`, `enewspapers.co.in`, `youtube.com/c/TheHinduOfficial`, `Q926175` (87.5% triple coverage, 44 sitelinks).
-
----
-
-## Screenshots
-
-Full gallery in [Live Demonstration](#live-demonstration). Each module card shows methodology, live metrics, verified sources and next steps.
+The screenshot gallery under `docs/screenshots/` captures the original live audit flow. The routed VANTAGE shell preserves those views under Overview, Runs and Deliverables.
 
 ---
 
@@ -145,128 +202,334 @@ Full gallery in [Live Demonstration](#live-demonstration). Each module card show
 
 ```mermaid
 flowchart LR
-  UI[React SPA] -->|/api/v1/*| API[FastAPI]
-  API --> MOD[modules 35+7 guarded]
-  MOD --> SRC[SerpAPI cache Brave Bing ddgs]
-  SRC --> FREE[news Wiki GitHub HN SE iTunes RDAP]
-  ENG --> EXT[extended 36-42]
-  API --> MCP[mcp_server]
-  ENG --> DB[(SQLite WAL / Postgres)]
+  UI[React SPA<br/>routed VANTAGE shell] -->|/api/v1/*| API[FastAPI<br/>50 routers]
+  API --> MOD[42 guarded sections<br/>35 core + 7 extended]
+  MOD --> SRC[Search chain<br/>SerpAPI -> cache -> Brave -> Bing -> ddgs]
+  SRC --> FREE[News, Wikipedia, Wikidata, GitHub, HN, Stack Exchange, iTunes, RDAP]
+  API --> MCP[MCP server]
+  API --> DB[(SQLite WAL<br/>or Postgres)]
+  API --> FILES[Evidence snapshots<br/>run history + exports]
 ```
 
-**Safety layers:** `WRONG_ENTITY_LEXICON` + `_entity_ok()` gate every citation; own-domain/subdomain treated as brand; honesty layer (`_module_unavailable` when keys missing; projections labeled; no synthetic fallbacks).
+**Safety layers:**
+
+- `WRONG_ENTITY_LEXICON` + `_entity_ok()` gate every citation.
+- Own-domain and subdomains are treated as the audited brand.
+- Honesty layer returns `unavailable` when keys, providers or evidence are missing.
+- Projections are explicitly labeled as projections.
+- No synthetic fallback values are accepted by CI.
 
 ---
 
 ## Quick Start
 
+### 1. Backend
+
 ```bash
-pip install -r requirements.txt        # ddgs, reportlab, apscheduler included
-cd frontend && npm install && npm run build && cd ..
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# macOS/Linux: source .venv/bin/activate
+
+pip install -r requirements-base.txt
 python scripts/init_db.py
-python main.py                          # http://localhost:8000 (reload)
-# or: python -m uvicorn main:app --host 127.0.0.1 --port 8000
-# Open: http://127.0.0.1:8000  Docs: /docs  Health: /health
+python main.py
 ```
 
-**Deploy (Docker on Render):** Blueprint uses `Dockerfile` + `render.yaml` (`/health`, 1 GB disk at `/app/data`). Set `SECRET_KEY`, `FRONTEND_ORIGINS`, `REQUIRE_AUTH=false`. Live: https://complete-off-page-seo.onrender.com/
+API: `http://localhost:8000`
+
+Docs: `http://localhost:8000/docs`
+
+Health: `http://localhost:8000/health`
+
+### 2. Frontend development
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Vite serves the SPA on its local dev port and proxies API calls as configured.
+
+### 3. Production build
+
+```bash
+cd frontend
+npm ci
+npx tsc -p tsconfig.json --noEmit
+npm run build
+cd ..
+python main.py
+```
+
+The FastAPI app serves the built SPA from `frontend/dist` when present. The legacy static fallback is disabled unless `SERVE_LEGACY_STATIC=true`.
 
 ---
 
-## Configuration & API Keys
+## Configuration
 
-Copy `config/.env.example` → `.env` (gitignored). Missing keys → honest `unavailable`, never fabricated.
+Copy `config/.env.example` to `.env` and add real credentials. `.env` is gitignored.
 
-| Provider | Env var(s) | Fallback |
+Missing keys never break the app; the related module reports `unavailable` with a reason.
+
+| Provider / feature | Env vars | Fallback |
 | --- | --- | --- |
-| SerpAPI | `SERPAPI_KEY` | Bing RSS → `ddgs` |
-| NewsAPI | `NEWSAPI_KEY` | Bing/Google News RSS |
-| Ahrefs / Moz / Majestic | `AHREFS_API_KEY` / `MOZ_*` / `MAJESTIC_API_KEY` | RDAP only / — |
-| LLMs | `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `PERPLEXITY_API_KEY` | `unavailable` |
-| Google KG | `GOOGLE_API_KEY` | Wikipedia/Wikidata |
-| GSC/GA4 | `GSC_CREDENTIALS_FILE` / `GA4_PROPERTY_ID` | `unavailable` |
+| SerpAPI | `SERPAPI_KEY` | 7-day cache -> Brave -> Bing Web -> Bing RSS -> `ddgs` |
+| Brave Search | `BRAVE_SEARCH_API_KEY` | Bing Web / Bing RSS / `ddgs` |
+| Bing Web Search | `BING_SEARCH_API_KEY` | Bing RSS / `ddgs` |
+| News | `NEWS_API_KEY` | Bing/Google News RSS |
+| LLMs | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `PERPLEXITY_API_KEY` | `unavailable` |
+| Google Knowledge Graph / CSE | `GOOGLE_API_KEY`, `GOOGLE_CSE_ID` | Wikipedia / Wikidata |
+| Search Console / GA4 | `GSC_CREDENTIALS_FILE`, `GA4_PROPERTY_ID` | `unavailable` |
+| Ahrefs / Moz / Majestic | `AHREFS_API_KEY`, `MOZ_*`, `MAJESTIC_API_KEY` | RDAP only |
+| Transcripts | `WHISPER_MODEL_SIZE` | Transcript-first pipeline; lean install |
 
-**Intake depth** (`ToolApp → IntakeForm`, per-brand, no migration):
+### Production security flags
+
+| Setting | Default | Production guidance |
+| --- | --- | --- |
+| `SECRET_KEY` | `change-me-in-production` | Set a strong 16+ char secret |
+| `FRONTEND_ORIGINS` | `*` | Restrict to known origins |
+| `REQUIRE_AUTH` | `false` | Set `true` to enforce JWT on protected writes |
+| `CREDENTIALS_FERNET_KEY` | empty | Required for credential-vault writes |
+| `SERVE_LEGACY_STATIC` | `false` | Keep disabled when the SPA build is present |
+
+Generate a vault key:
+
+```bash
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+### Intake and autofill depth
 
 | Area | Fields |
 | --- | --- |
 | Entity schema | KG MID, Wikidata ID, Crunchbase, Wikipedia, messaging, taxonomy, categories, seed keywords |
-| Spokesperson matrix | Bio, credentials, expertise, quotes, socials + KG MID / Wikidata ID / department / SME flag |
+| Spokesperson matrix | Bio, credentials, expertise, quotes, socials, KG MID / Wikidata ID, department, SME flag |
 | Technical APIs | GSC file + `sc-domain:` property, GA4 ID, bot-crawl API, link-graph providers |
-| Listening streams | 14 sources + 6 transcript-first streams + 3 AI engines |
-| Governance | Risk slider 0–100, tactics, blocked domains/topics, max outreach/day, FTC/SEC rules |
+| Listening streams | News, search, forums, podcasts, video, transcripts, AI engines |
+| Governance | Risk tolerance, tactics, blocked domains/topics, max outreach/day, FTC/SEC rules |
 
-Autofill: paste any live URL (home or article) → `POST /api/v1/scraper/scrape-website` deep-crawls home + sitemap + about/team/author pages, resolves Wikidata/Wikipedia, discovers spokespeople (bylines + infobox + prose) + TF-IDF keywords + competitors, then fills the form. Every field stays editable.
-
-```bash
-python scripts/verify_engine.py
-```
+Autofill accepts any live URL and deep-crawls home, sitemap, about/team/author pages, then enriches with Wikidata/Wikipedia, bylines, TF-IDF keywords and competitors. Every field remains editable.
 
 ---
 
 ## API Reference
 
-Docs at `/docs` (or live). Health at `/health`.
+Interactive docs: `/docs`
+
+Product metadata: `/api/v1/meta`
+
+Provider health: `/api/v1/provider-status`
 
 | Area | Prefix |
 | --- | --- |
-| Brands / Intake | `/api/v1/brands` / `/api/v1/intake` |
-| Analysis | `/api/v1/analysis` (`run-async` preferred; `run` deprecated Sunset 2026-12-31) |
+| Brands / Intake | `/api/v1/brands`, `/api/v1/intake` |
+| Analysis | `/api/v1/analysis` |
+| Run history | `/api/v1/analysis/runs` |
 | Scraper | `/api/v1/scraper` |
-| Knowledge Graph / RAG / PR / Podcast / … | `/api/v1/*` (25+ routers) |
-| P0 2026 | `/api/v1/aio-tracker` `/zero-click` `/transcripts` `/llms-audit` `/sentiment` `/source-influence` `/cwv` `/billing` `/link-intersect` `/reviews-local` `/scheduled-reports` `/geo-lift` |
-| Provider status | `/api/v1/provider-status` |
+| Action Center | `/api/v1/actions` |
+| AIO / zero-click / transcripts | `/api/v1/aio-tracker`, `/zero-click`, `/transcripts` |
+| LLM / sentiment / sources | `/api/v1/llms-audit`, `/sentiment`, `/source-influence` |
+| Technical / GEO | `/api/v1/cwv`, `/geo-lift`, `/scheduled-reports` |
+| Billing / governance | `/api/v1/billing`, `/api/v1/bot-governance` |
 
-Key endpoints: `POST /analysis/run-async {brand_id} → {job_id}`, `GET /analysis/progress/{id}`, `GET /analysis/results/{id}`, `GET /analysis/export/{id}?format=pdf|csv|json`.
+### Key calls
+
+```http
+POST /api/v1/analysis/run-async
+Content-Type: application/json
+
+{ "brand_id": 15 }
+```
+
+```http
+GET /api/v1/analysis/progress/{job_id}
+GET /api/v1/analysis/results/{brand_id}
+GET /api/v1/analysis/runs?brand_id=15
+GET /api/v1/analysis/runs/15:latest
+GET /api/v1/analysis/export/15?format=pdf
+```
+
+```http
+GET    /api/v1/actions/15
+POST   /api/v1/actions/15
+PATCH  /api/v1/actions/15/{action_id}
+DELETE /api/v1/actions/15/{action_id}
+GET    /api/v1/actions/15/export?format=jira|asana|slack
+```
+
+`run` remains available but is deprecated; use `run-async` for non-blocking execution.
 
 ---
 
-## Data Integrity & Anti-Fabrication Guarantee
+## Security & Governance
 
-1. Every metric is live-collected (Bing/`ddgs`, news RSS, Wikipedia/Wikidata, GitHub/HN/SE, iTunes, RDAP).
-2. No random/demo/synthetic values (verified by `anti_fabrication_check.py`).
-3. Missing keys → `unavailable` with reason.
-4. Wrong-entity results rejected via `WRONG_ENTITY_LEXICON`.
-5. Correct domain attribution (e.g. `bbc.com`, not `hackernews.com`).
-6. Every URL is real and clickable.
-7. Projections labeled (revenue/simulation).
-8. Nav-junk scrubbing (rejects `Contact us`, `ABOUT US`, `Trending…`, all-caps nav).
-9. No static DA/competitor tables (deleted v2026.2).
-10. UTF-8 safe file layer (never 500s).
+Implemented in the application:
+
+- JWT utilities and role hierarchy: `viewer < analyst < manager < admin`
+- Optional auth enforcement through `REQUIRE_AUTH`
+- Fernet-encrypted credential vault for provider keys
+- Default-secret guards for credential writes and tenant mutation
+- Audit logging for sensitive actions, including Action Center changes
+- Security headers on application responses
+- API docs excluded from CSP so Swagger/ReDoc remain usable
+- CORS origin configuration through `FRONTEND_ORIGINS`
+- Legacy static fallback gated and disabled by default
+
+Recommended for production:
+
+- Strong `SECRET_KEY` and `CREDENTIALS_FERNET_KEY`
+- `REQUIRE_AUTH=true`
+- Restricted `FRONTEND_ORIGINS`
+- HTTPS termination and HSTS at the edge
+- SSO / SAML / OIDC at the identity provider
+- Rate limiting at the reverse proxy or gateway
+- Audit-log retention and PII-redaction policy
+- Secret rotation and least-privilege provider keys
+
+---
+
+## Data Integrity Guarantees
+
+1. Every metric is live-collected from a public source.
+2. No random, demo or synthetic values are accepted by CI.
+3. Missing credentials produce `unavailable` with a reason.
+4. Wrong-entity results are rejected.
+5. Domain attribution is checked before citations are accepted.
+6. Every linked URL is real and clickable.
+7. Revenue/simulation projections are labeled.
+8. Navigation junk is scrubbed from extracted entities.
+9. No static DA/competitor tables are used.
+10. File handling is UTF-8 safe and never 500s on bad input.
+
+Run the static integrity gate:
+
+```bash
+python scripts/anti_fabrication_check.py
+```
+
+---
+
+## Testing & CI
+
+Local checks:
+
+```bash
+python scripts/check_version_lock.py
+python scripts/anti_fabrication_check.py
+python scripts/lean_import_check.py
+python scripts/py311_compat_scan.py
+python scripts/py311_fstring_scan.py
+python -m pytest -q
+
+cd frontend
+npx tsc -p tsconfig.json --noEmit
+npm run build
+```
+
+Current local status: **27 passed, 1 skipped** with no warnings. The skipped test is the live-network suite, reserved for nightly runs.
+
+CI (`.github/workflows/ci.yml`) runs:
+
+- Backend import check
+- Anti-fabrication, lean-import and Python 3.11 gates
+- Version lock
+- Backend tests (`not live`)
+- Frontend `npm ci`
+- Strict TypeScript check
+- Vite production build
+
+---
+
+## Deployment
+
+### Docker / Render
+
+The repository includes `Dockerfile` and `render.yaml`.
+
+- Health check: `/health`
+- Persistent disk: mount at `/app/data`
+- Required production env: `SECRET_KEY`, `FRONTEND_ORIGINS`
+- Recommended: `REQUIRE_AUTH=true`, `CREDENTIALS_FERNET_KEY`
+- Keep `SERVE_LEGACY_STATIC=false`
+
+Existing deployment: https://complete-off-page-seo.onrender.com/
+
+To deploy the new routed UI, rebuild the frontend and redeploy the container.
+
+### Data and artifacts
+
+The following are runtime-generated and gitignored:
+
+- `offpage_seo.db`, `search_cache.db`
+- `data/analysis_results/`, `data/run_snapshots/`
+- `data/actions.json`
+- `data/audit_log.jsonl`
+- `data/credentials.vault`
+- logs and temporary files
 
 ---
 
 ## Project Structure
 
-```
+```text
 Complete-OFF-Page-SEO/
-├── main.py / mcp_server.py / Dockerfile / render.yaml
-├── config/settings.py  .env.example
+├── main.py                      FastAPI app, metadata, security headers, SPA serving
+├── mcp_server.py                MCP server entry point
+├── Dockerfile / render.yaml      Deployment
+├── config/
+│   ├── settings.py              App/version/provider configuration
+│   └── .env.example             Environment template
 ├── backend/
-│   ├── modules/  common llm pr kg technical risk registry base extended
-│   ├── api/      analysis intake website_scraper + 25 routers + P0 routers
-│   └── services/ search brand_config governance entity_authority verification ...
-├── frontend/src/pages/ToolApp.tsx IntakeForm.tsx Deliverables.tsx
-├── data/brand_configs.json analysis_results/ run_snapshots/  (gitignored)
-├── scripts/  init_db verify_engine anti_fabrication_check lean_import_check
-└── tests/ .github/workflows/ci.yml
+│   ├── modules/                 35 core + 7 extended modules
+│   ├── api/                     Analysis, intake, scraper, actions + P0 routers
+│   └── services/                Search, governance, entity, verification, vault
+├── frontend/
+│   ├── src/
+│   │   ├── App.tsx              Routed SPA + /app alias
+│   │   ├── components/          AppShell, UI primitives, theme toggle
+│   │   ├── config/app.ts        Product identity, nav and version
+│   │   ├── context/             Metadata, brands, selected brand, toasts
+│   │   ├── lib/http.ts          API client and formatting helpers
+│   │   ├── pages/               Overview, AI Visibility, Entity, Risk, etc.
+│   │   └── services/api.ts      Analysis and intake API calls
+│   ├── package.json
+│   └── vite.config.ts
+├── data/                        Runtime snapshots and vault (gitignored)
+├── scripts/                     Init, verification, CI gates
+├── tests/                       Backend, API and security tests
+└── .github/workflows/           CI + nightly live checks
 ```
 
 ---
 
-## Contributing & Roadmap
+## Roadmap
 
-**Shipped v2026.4 Enterprise+ (14 Sep 2026):** TLS verify, circuit breakers, LLM proxy v2, E-E-A-T audit, 14-bot governance, UGC citation-share, Transcript v2 (Whisper large-v3-turbo), CrUX INP/CLS/LCP, `link-intersect` + `disavow.txt`, `reviews-local`, `scheduled-reports`, 23 tests green.
+**Shipped in v2026.4.1**
 
-**v2026.4.1 (Sep 2026):** Deep autofill (sitemap 22 + author profiles, TF-IDF, Wikidata/KG enrichment, `sc-domain:` suggest), frontend role-only name filter, taxonomy 10 pillars.
+- Routed enterprise VANTAGE UI
+- Real-data dashboards and evidence drawer
+- Role views
+- Persistent Action Center with tracker exports
+- Run history API
+- Security headers and frontend CI gates
+- Version-lock and test-suite hardening
 
-**Next:** LLM cross-engine hallucination matrix, Ahrefs/Moz PBN scoring, Postgres+Celery scale-out, auto-transcribe queue.
+**Next**
 
-Contributions: fork → branch → PR (real-data-only rule enforced in CI).
+- SSO / SAML / OIDC and enforced RBAC
+- Live Jira / Asana / Slack OAuth connectors
+- Entity-graph visualization
+- Audit-log viewer
+- Rate limiting and production auth hardening
+- Postgres + Celery scale-out
+- LLM cross-engine hallucination matrix
+
+Contributions: fork -> branch -> PR. The real-data-only rule is enforced by CI.
 
 ---
 
 ## License
 
-Apache-2.0. See `LICENSE`. Real-data-only rule survives licensing.
-
+Apache-2.0. See `LICENSE`. The real-data-only rule survives licensing.

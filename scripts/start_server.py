@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Start the Complete Off-Page SEO Engine server.
+Start the VANTAGE server.
 """
 import sys
 import os
@@ -8,10 +8,13 @@ import subprocess
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from config.settings import settings
+
+
 def main():
     print("=" * 60)
-    print("  Complete Off-Page SEO - Entity-First Brand Consensus Engine")
-    print("  Version: 2026.1.0")
+    print("  VANTAGE - Entity-First Off-Page Intelligence")
+    print(f"  Version: {settings.APP_VERSION}")
     print("=" * 60)
     print()
     

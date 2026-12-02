@@ -41,7 +41,7 @@ async def plans():
 
 @router.get("/tenant")
 async def tenant(authorization: str | None = Header(default=None)):
-    brand = os.environ.get("WHITE_LABEL_BRAND", "Off-Page SEO Intelligence")
+    brand = os.environ.get("WHITE_LABEL_BRAND", "VANTAGE")
     return {"status": "ok", "white_label_brand": brand,
             "logo": os.environ.get("WHITE_LABEL_LOGO", ""),
             "theme": {"accent": os.environ.get("WHITE_LABEL_ACCENT", "#4f46e5")},
