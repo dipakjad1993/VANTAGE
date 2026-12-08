@@ -1,59 +1,117 @@
 import { Link } from 'react-router-dom';
-import { Settings as SettingsIcon, Moon, Sun, Save, UserRound } from 'lucide-react';
+import { Settings as SettingsIcon, Moon, Sun, RotateCcw, Save } from 'lucide-react';
+import { DENSITIES, ENGINES, PROVENANCE_COPY, type Density } from '../config/app';
 import { useApp } from '../context/AppContext';
+import { useSettings } from '../context/SettingsContext';
 import { useTheme } from '../context/ThemeContext';
-import { Card, CardHeader, EmptyState, PageHeader, Badge } from '../components/ui';
+import { Badge, Card, CardHeader, DataState, EmptyState, PageHeader } from '../components/ui';
 
 export default function SettingsPage() {
-  const { selectedBrand, meta, notify } = useApp();
+  const { selectedBrand, meta, metaStatus, notify } = useApp();
+  const { settings, updateSettings, resetSettings } = useSettings();
   const { theme, toggleTheme } = useTheme();
 
   return (
     <>
-      <PageHeader eyebrow="Workspace" title="Settings" subtitle="Appearance, defaults and workspace identity for this VANTAGE deployment." />
+      <PageHeader
+        eyebrow="Workspace"
+        title="Settings"
+        subtitle="Appearance, defaults and data policy. Settings persist in this browser and apply immediately."
+        actions={<button type="button" className="btn btn-ghost" onClick={() => { resetSettings(); notify('Workspace defaults restored.', 'success'); }}><RotateCcw size={14} /> Reset defaults</button>}
+      />
       {!selectedBrand && <EmptyState title="No active brand" message="Register or select a brand to configure brand-specific defaults." action={<Link to="/run" className="btn btn-primary">Run analysis</Link>} />}
 
       <div className="overview-grid">
         <Card>
-          <CardHeader title="Appearance" subtitle="Theme persists across sessions" icon={theme === 'dark' ? Moon : Sun} />
+          <CardHeader title="Appearance" subtitle="Theme and table density" icon={theme === 'dark' ? Moon : Sun} />
           <div className="settings-row">
             <div>
               <strong>Theme</strong>
-              <p className="v-muted">Current: {theme}. Toggle for high-contrast day or night operation.</p>
+              <p className="v-muted">Current: {theme}. Follows your OS until you choose explicitly.</p>
             </div>
             <button type="button" className="btn btn-ghost" onClick={toggleTheme}>
               {theme === 'dark' ? <><Sun size={15} /> Light</> : <><Moon size={15} /> Dark</>}
             </button>
           </div>
+          <div className="settings-row">
+            <div>
+              <strong>Table density</strong>
+              <p className="v-muted">Compact and dense keep tabular numerals and full labels.</p>
+            </div>
+            <div className="segmented" role="group" aria-label="Table density">
+              {DENSITIES.map((option) => (
+                <button
+                  key={option.key}
+                  type="button"
+                  className={settings.density === option.key ? 'active' : ''}
+                  aria-pressed={settings.density === option.key}
+                  onClick={() => updateSettings({ density: option.key as Density })}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </Card>
 
         <Card>
-          <CardHeader title="Deployment identity" subtitle="Read live from backend /meta" icon={SettingsIcon} />
-          <div className="metric-tiles">
-            <div className="v-metric-tile"><span>Product</span><strong>{meta.name}</strong></div>
-            <div className="v-metric-tile"><span>Version</span><strong>{meta.version}</strong></div>
-            <div className="v-metric-tile"><span>Sections</span><strong>{meta.enterprise_sections}</strong></div>
-            <div className="v-metric-tile"><span>Routers</span><strong>{meta.routers}</strong></div>
-          </div>
-          <p className="v-muted" style={{ marginTop: 10 }}>{meta.search_chain}</p>
+          <CardHeader title="Intelligence defaults" subtitle="Applied to every dashboard" icon={SettingsIcon} />
+          <label className="v-field">
+            <span>Default engine view</span>
+            <select className="v-input" value={settings.defaultEngine} onChange={(event) => updateSettings({ defaultEngine: event.target.value })}>
+              {ENGINES.map((engine) => <option key={engine.key} value={engine.key}>{engine.label}</option>)}
+            </select>
+          </label>
+          <p className="field-hint">Published 2026 research shows engines share only 3–17% of cited sources. A single blended view is a starting point, not the answer.</p>
+          <label className="v-field" style={{ marginTop: 12 }}>
+            <span>Freshness threshold (days)</span>
+            <input
+              className="v-input"
+              type="number"
+              min={1}
+              max={90}
+              value={settings.freshnessDays}
+              onChange={(event) => updateSettings({ freshnessDays: Math.max(1, Math.min(90, Number(event.target.value) || 7)) })}
+            />
+          </label>
+          <p className="field-hint">Evidence older than this is flagged as stale across the tool.</p>
         </Card>
       </div>
 
       <Card>
-        <CardHeader title="Brand defaults" subtitle="Applied to new analysis runs" icon={UserRound} />
-        {selectedBrand ? (
-          <div className="form-grid">
-            <label className="v-field"><span>Active brand</span><input className="v-input" value={selectedBrand.name} readOnly /></label>
-            <label className="v-field"><span>Domain</span><input className="v-input" value={selectedBrand.domain} readOnly /></label>
-            <label className="v-field"><span>Wikidata</span><input className="v-input" value={selectedBrand.wikidata_id || ''} placeholder="Not set" readOnly /></label>
-            <label className="v-field"><span>Knowledge Graph MID</span><input className="v-input" value={selectedBrand.kg_mid || ''} placeholder="Not set" readOnly /></label>
-          </div>
-        ) : <p className="v-muted">Select a brand to view defaults.</p>}
-        <button type="button" className="btn btn-primary" onClick={() => notify('Workspace defaults are stored server-side. Use the API to update brand records.', 'info')}><Save size={15} /> Save defaults</button>
+        <CardHeader title="Report identity" subtitle="Used by the Report Builder preview and exports" icon={Save} />
+        <div className="form-grid">
+          <label className="v-field">
+            <span>Brand name on reports</span>
+            <input className="v-input" value={settings.reportBrandName} onChange={(event) => updateSettings({ reportBrandName: event.target.value })} placeholder={selectedBrand?.name || 'Your organisation'} />
+          </label>
+          <label className="v-field">
+            <span>Report theme</span>
+            <select className="v-input" value={settings.reportTheme} onChange={(event) => updateSettings({ reportTheme: event.target.value as 'light' | 'dark' })}>
+              <option value="dark">Dark</option>
+              <option value="light">Light</option>
+            </select>
+          </label>
+        </div>
+        <p className="field-hint">Stored locally. Server-side tenant white-label values come from the billing API.</p>
+      </Card>
+
+      <Card>
+        <CardHeader title="Deployment identity" subtitle={metaStatus === 'live' ? 'Read live from /api/v1/meta' : 'Backend metadata unavailable — local build values shown'} icon={SettingsIcon} />
+        <div className="metric-tiles">
+          <div className="v-metric-tile"><span>Product</span><strong>{meta.name}</strong></div>
+          <div className="v-metric-tile"><span>Version</span><strong>{meta.version}</strong></div>
+          <div className="v-metric-tile"><span>Sections</span><strong>{meta.enterprise_sections}</strong></div>
+          <div className="v-metric-tile"><span>Routers</span><strong>{metaStatus === 'live' ? meta.routers : '\u2014'}</strong></div>
+        </div>
+        {meta.search_chain
+          ? <p className="v-muted" style={{ marginTop: 10 }}>{meta.search_chain}</p>
+          : <DataState status="unavailable" title="Provider chain unavailable" message="The /meta endpoint did not respond. No fallback chain is presented as live." requires="GET /api/v1/meta" />}
       </Card>
 
       <Card>
         <CardHeader title="Data policy" subtitle="Non-negotiable product rules" icon={SettingsIcon} />
+        <p className="v-muted">{PROVENANCE_COPY}</p>
         <div className="quick-actions">
           <Badge tone="good">Real data only</Badge>
           <Badge tone="good">No fabricated metrics</Badge>

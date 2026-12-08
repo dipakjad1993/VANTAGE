@@ -37,12 +37,40 @@ export default function TechnicalGeo() {
             <KpiCard label="Geo citations" value={formatNumber(geo.geo_coverage_score ?? geo.score)} sub="Regional citation coverage" icon={FileCode2} tone="violet" />
             <KpiCard label="Bot governance" value={formatNumber(bot.governance_score_0_100 ?? bot.score)} sub="robots / AI policy" icon={Bot} tone="indigo" />
           </div>
+          <Card>
+            <CardHeader title="llms.txt verdict" subtitle="Measured, not assumed" icon={FileCode2} />
+            {(() => {
+              const llms = sec.agentic_commerce ?? sec.aeo ?? {};
+              const scored = llms.status === 'ok' && (llms.llms_txt != null || llms.llms_txt_present != null || llms.llms_txt_score != null);
+              return scored ? (
+                <p className="v-muted">{llms.llms_txt_verdict || llms.executive_takeaway || 'llms.txt presence checked.'}</p>
+              ) : (
+                <DataState status="unavailable" title="llms.txt check unavailable" message="llms.txt scoring applies to ChatGPT, Perplexity and Claude only; Google does not use llms.txt." requires="AEO live crawl" />
+              );
+            })()}
+            <p className="field-hint">llms.txt scoring applies to ChatGPT / Perplexity / Claude. Google does not use llms.txt.</p>
+          </Card>
           <div className="overview-grid">
-            {[aeo, hreflang, geo, bot].map((m: any, i) => (
-              <Card key={i}>
-                <CardHeader title={['GEO / AEO', 'Hreflang', 'Geo citations', 'Bot governance'][i]} icon={[Gauge, Globe2, FileCode2, Bot][i]} />
-                {!m.executive_takeaway ? <DataState status="unavailable" message={m.reason || 'No verified technical data for this module.'} /> : (
-                  <><p className="v-muted">{m.executive_takeaway}</p>{m.recommendation && <p>{m.recommendation}</p>}<Badge tone="info">{formatNumber(m.score)}</Badge></>
+            {[
+              { title: 'GEO / AEO', module: aeo, icon: Gauge, key: 'aeo' },
+              { title: 'Hreflang', module: hreflang, icon: Globe2, key: 'hreflang' },
+              { title: 'Geo citations', module: geo, icon: FileCode2, key: 'geo_crawl' },
+              { title: 'Bot governance', module: bot, icon: Bot, key: 'bot_governance' },
+            ].map(({ title, module, icon: Icon, key }) => (
+              <Card key={title}>
+                <CardHeader title={title} icon={Icon} actions={<Link to={`/modules/${key}`} className="btn btn-ghost">Inspect</Link>} />
+                {module.status === 'unavailable' || module.status === 'error' || !module.executive_takeaway ? (
+                  <DataState status="unavailable" message={module.reason || 'No verified technical data for this module.'} />
+                ) : (
+                  <>
+                    <p className="v-muted">{module.executive_takeaway}</p>
+                    {module.recommendation && <p>{module.recommendation}</p>}
+                    <div className="quick-actions">
+                      <Badge tone="info">Confidence {formatNumber(module.confidence)}</Badge>
+                      <Badge tone={module.status === 'ok' ? 'good' : 'warn'}>{module.status || 'measured'}</Badge>
+                      <Badge tone="neutral">{Array.isArray(module.sources) ? module.sources.length : 0} sources</Badge>
+                    </div>
+                  </>
                 )}
               </Card>
             ))}

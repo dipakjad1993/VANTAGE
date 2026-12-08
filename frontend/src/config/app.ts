@@ -10,7 +10,50 @@ export const APP = {
   routers: 50,
   tagline: 'Entity-first off-page intelligence across search, AI answers, PR, knowledge graphs and risk.',
   rule: 'Real data only. Nothing is fabricated.',
+} as const;
+
+export type RoleKey = 'all' | 'exec' | 'seo' | 'pr' | 'compliance' | 'admin';
+
+export const ROLE_VIEWS: Record<RoleKey, { label: string; paths: string[]; serverRole: string }> = {
+  all: { label: 'Full workspace', paths: [], serverRole: 'admin' },
+  exec: { label: 'Executive', paths: ['/overview', '/ai-visibility', '/entity', '/runs', '/reports', '/actions', '/deliverables'], serverRole: 'viewer' },
+  seo: { label: 'SEO lead', paths: ['/overview', '/ai-visibility', '/entity', '/pr-mentions', '/risk', '/technical', '/runs', '/modules', '/deliverables', '/actions', '/reports'], serverRole: 'analyst' },
+  pr: { label: 'PR & comms', paths: ['/overview', '/ai-visibility', '/entity', '/pr-mentions', '/runs', '/deliverables', '/actions', '/reports'], serverRole: 'analyst' },
+  compliance: { label: 'Risk & compliance', paths: ['/overview', '/risk', '/technical', '/runs', '/modules', '/deliverables', '/actions', '/reports'], serverRole: 'manager' },
+  admin: { label: 'Workspace admin', paths: [], serverRole: 'admin' },
 };
+
+export const ADMIN_ROLES = [
+  { key: 'admin', label: 'Admin', description: 'Full workspace, tenant and provider configuration.' },
+  { key: 'manager', label: 'Manager', description: 'Approve actions, schedule reports and manage team queues.' },
+  { key: 'analyst', label: 'Analyst', description: 'Run analysis, inspect evidence and create actions.' },
+  { key: 'viewer', label: 'Executive / Client viewer', description: 'Read-only dashboards, exports and reports.' },
+  { key: 'compliance', label: 'Legal / Compliance', description: 'Risk, disclosure and governance views.' },
+] as const;
+
+export const ENGINES = [
+  { key: 'all', label: 'All engines', note: 'Blended view — open a single engine for details.' },
+  { key: 'chatgpt', label: 'ChatGPT', note: 'Cites more sources; official documentation weighs heavily in 2026.' },
+  { key: 'gemini', label: 'Gemini', note: 'Cites fewer sources; mentions and citations diverge sharply.' },
+  { key: 'perplexity', label: 'Perplexity', note: 'Source lists are volatile and community-heavy.' },
+  { key: 'claude', label: 'Claude', note: 'Relies more on reference and vendor sources.' },
+  { key: 'ai_overviews', label: 'Google AI Overviews', note: 'Video and community sources dominate; overlap with organic rank is low.' },
+] as const;
+
+export type Density = 'comfortable' | 'compact' | 'dense';
+
+export const DENSITIES: Array<{ key: Density; label: string }> = [
+  { key: 'comfortable', label: 'Comfortable' },
+  { key: 'compact', label: 'Compact' },
+  { key: 'dense', label: 'Dense' },
+];
+
+export const WORKFLOW_STEPS = [
+  { key: 'audit', label: 'Audit', to: '/run' },
+  { key: 'evidence', label: 'Evidence', to: '/modules' },
+  { key: 'action', label: 'Action', to: '/actions' },
+  { key: 'export', label: 'Export', to: '/reports' },
+] as const;
 
 export const NAV_SECTIONS: Array<{
   label: string;
@@ -28,7 +71,7 @@ export const NAV_SECTIONS: Array<{
     label: 'Intelligence',
     items: [
       { to: '/pr-mentions', label: 'PR & Mentions', icon: 'PenTool', hint: 'PR hooks, unlinked mentions, podcasts, source ROI' },
-      { to: '/risk', label: 'Risk & Compliance', icon: 'ShieldAlert', hint: 'Toxic links, negative SEO, FTC and disclosure risk' },
+      { to: '/risk', label: 'Risk & Compliance', icon: 'ShieldAlert', hint: 'Toxic links, negative SEO, citation integrity and disclosure risk' },
       { to: '/technical', label: 'Technical & GEO', icon: 'Server', hint: 'GEO/AEO, hreflang, geo citations, bot governance' },
       { to: '/modules', label: 'Module Explorer', icon: 'Boxes', hint: 'Search, filter and inspect all 42 sections' },
       { to: '/runs', label: 'Runs & Deltas', icon: 'History', hint: 'Analysis history, progress, snapshots and diffs' },
@@ -40,6 +83,7 @@ export const NAV_SECTIONS: Array<{
       { to: '/run', label: 'New Analysis', icon: 'Play', hint: 'Intake, autofill, governance and a full run' },
       { to: '/actions', label: 'Action Center', icon: 'ListChecks', hint: 'Assign, track and close recommendations' },
       { to: '/reports', label: 'Report Builder', icon: 'FileText', hint: 'PDF, CSV, JSON and scheduled delivery' },
+      { to: '/deliverables', label: 'Deliverables', icon: 'FileText', hint: 'Board-ready deliverable set from the latest run' },
     ],
   },
   {
@@ -52,7 +96,14 @@ export const NAV_SECTIONS: Array<{
   },
 ];
 
+export const ROUTE_LABELS: Record<string, string> = Object.fromEntries(
+  NAV_SECTIONS.flatMap((s) => s.items.map((i) => [i.to, i.label])),
+);
+
 export const DEFAULT_BRAND_KEY = 'vantage-brand-id';
-export const THEME_KEY = 'openseo-theme';
+export const THEME_KEY = 'vantage-theme';
+export const ROLE_KEY = 'vantage-role';
 export const ACTION_STORAGE_KEY = 'vantage-actions';
 export const SETTINGS_STORAGE_KEY = 'vantage-settings';
+
+export const PROVENANCE_COPY = 'Source, method, retrieval time, confidence. If we cannot verify it, you will see why.';

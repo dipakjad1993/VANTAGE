@@ -1,70 +1,141 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ShieldCheck, Users, ScrollText, KeyRound, Database, Server } from 'lucide-react';
+import { ADMIN_ROLES, PROVENANCE_COPY } from '../config/app';
 import { useApp } from '../context/AppContext';
 import { safeGet, formatValue } from '../lib/http';
-import { Card, CardHeader, DataState, EmptyState, PageHeader, DataTable } from '../components/ui';
+import { Badge, Card, CardHeader, CopyButton, DataState, DataTable, EmptyState, PageHeader } from '../components/ui';
 
-const ROLES = [
-  { role: 'Admin', scope: 'Workspace, providers, users, billing, audit' },
-  { role: 'Analyst', scope: 'Runs, modules, evidence, reports' },
-  { role: 'Executive', scope: 'Overview, deltas, reports, action status' },
-  { role: 'Legal / Compliance', scope: 'Risk, disclosure, audit exports' },
-  { role: 'Client Viewer', scope: 'Read-only branded deliverables' },
+type Posture = {
+  auth_required: boolean;
+  secret_is_default: boolean;
+  cors_origins: string[];
+  credential_vault_configured: boolean;
+  product_version: string;
+  retrieved_at: string;
+};
+
+const CHECKLIST_KEY = 'vantage-governance-checklist';
+const CHECKLIST_ITEMS = [
+  'Strong SECRET_KEY configured',
+  'REQUIRE_AUTH enabled',
+  'CORS locked to known origins',
+  'SSO / SAML / OIDC configured server-side',
+  'API key vault and rotation policy',
+  'Audit log retention defined',
+  'PII redaction rules reviewed',
+  'Legal / FTC disclosure review completed',
 ];
+
+function readChecklist(): Record<string, boolean> {
+  try {
+    return JSON.parse(window.localStorage.getItem(CHECKLIST_KEY) || '{}') as Record<string, boolean>;
+  } catch {
+    return {};
+  }
+}
 
 export default function Admin() {
   const { meta, selectedBrand, notify } = useApp();
   const [plans, setPlans] = useState<any>(null);
   const [tenant, setTenant] = useState<any>(null);
+  const [posture, setPosture] = useState<Posture | null>(null);
+  const [checklist, setChecklist] = useState<Record<string, boolean>>(readChecklist);
 
   useEffect(() => {
     let live = true;
-    Promise.all([safeGet<any>('/billing/plans'), safeGet<any>('/billing/tenant')]).then(([p, t]) => {
-      if (live) { setPlans(p); setTenant(t); }
+    Promise.all([
+      safeGet<any>('/billing/plans'),
+      safeGet<any>('/billing/tenant'),
+      safeGet<Posture>('/admin/posture'),
+    ]).then(([p, t, s]) => {
+      if (live) { setPlans(p); setTenant(t); setPosture(s); }
     });
     return () => { live = false; };
   }, []);
+
+  const toggleItem = (item: string, checked: boolean) => {
+    const next = { ...checklist, [item]: checked };
+    setChecklist(next);
+    try {
+      window.localStorage.setItem(CHECKLIST_KEY, JSON.stringify(next));
+    } catch {
+      /* storage unavailable */
+    }
+  };
+
+  const exportPosture = () => {
+    const payload = {
+      exported_at: new Date().toISOString(),
+      product: meta.name,
+      version: meta.version,
+      server_posture: posture || { status: 'unavailable' },
+      roles: ADMIN_ROLES,
+      checklist,
+      policy: PROVENANCE_COPY,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `vantage-governance-${new Date().toISOString().slice(0, 10)}.json`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    notify('Audit posture exported from the values shown on this page.', 'success');
+  };
+
+  const plan = tenant?.plan || tenant?.tier || plans?.default;
+  const checkedCount = CHECKLIST_ITEMS.filter((item) => checklist[item]).length;
 
   return (
     <>
       <PageHeader
         eyebrow="Workspace"
         title={<>Admin &amp; <span className="gradient-text">governance</span></>}
-        subtitle="Security posture, roles, audit principles and tenant configuration. Unwired controls are explicitly marked, never faked."
-        actions={<button type="button" className="btn btn-ghost" onClick={() => notify('Audit posture is read-only in this deployment. Configure auth server-side to enforce RBAC.', 'info')}><ScrollText size={15} /> Export audit posture</button>}
+        subtitle="Deployment posture, roles, audit principles and tenant configuration. Unknown values are shown as unavailable."
+        actions={<button type="button" className="btn btn-ghost" onClick={exportPosture}><ScrollText size={15} /> Export audit posture</button>}
       />
 
       {!selectedBrand && <EmptyState title="No active brand" message="Workspace administration is available, but brand-scoped policy requires a selected brand." action={<Link to="/run" className="btn btn-primary">Add a brand</Link>} />}
 
       <div className="overview-grid">
         <Card>
-          <CardHeader title="Security posture" subtitle="Current deployment truth" icon={ShieldCheck} />
-          <div className="metric-tiles">
-            <div className="v-metric-tile"><span>Auth enforcement</span><strong>Server-side flag</strong></div>
-            <div className="v-metric-tile"><span>Secret storage</span><strong>Environment only</strong></div>
-            <div className="v-metric-tile"><span>Product version</span><strong>{meta.version}</strong></div>
-            <div className="v-metric-tile"><span>Routers</span><strong>{meta.routers}</strong></div>
-          </div>
-          <p className="v-muted" style={{ marginTop: 12 }}>Set `REQUIRE_AUTH=true`, a strong `SECRET_KEY`, and restricted `FRONTEND_ORIGINS` in production. API keys must never reach the browser.</p>
+          <CardHeader title="Security posture" subtitle={posture ? `Read live at ${String(posture.retrieved_at).slice(0, 19).replace('T', ' ')}` : 'Server posture unavailable'} icon={ShieldCheck} />
+          {posture ? (
+            <>
+              <div className="metric-tiles">
+                <div className="v-metric-tile"><span>Auth enforcement</span><strong>{posture.auth_required ? 'Enabled' : 'Disabled'}</strong></div>
+                <div className="v-metric-tile"><span>Default secret</span><strong>{posture.secret_is_default ? 'In use' : 'Replaced'}</strong></div>
+                <div className="v-metric-tile"><span>CORS origins</span><strong>{posture.cors_origins.length}</strong></div>
+                <div className="v-metric-tile"><span>Vault key</span><strong>{posture.credential_vault_configured ? 'Configured' : 'Missing'}</strong></div>
+              </div>
+              <p className="v-muted" style={{ marginTop: 12 }}>
+                {posture.auth_required && !posture.secret_is_default ? 'Auth is enforced with a custom secret.' : 'This deployment is not production-hardened. Enforce auth, replace the secret and restrict origins before client data is handled.'}
+              </p>
+              <CopyButton text={JSON.stringify(posture, null, 2)} label="Copy posture JSON" />
+            </>
+          ) : <DataState status="unavailable" title="Posture endpoint unavailable" message="GET /api/v1/admin/posture did not respond. No assumptions are shown." requires="Backend API reachable" />}
         </Card>
 
         <Card>
-          <CardHeader title="RBAC model" subtitle="Roles mapped to least privilege" icon={Users} />
-          <DataTable columns={['Role', 'Scope']} rows={ROLES.map((r) => [<strong key={r.role}>{r.role}</strong>, r.scope])} />
+          <CardHeader title="RBAC model" subtitle="Server roles mapped to least privilege" icon={Users} />
+          <DataTable
+            columns={['Role', 'Scope']}
+            rows={ADMIN_ROLES.map((role) => [<strong key={role.key}>{role.label}</strong>, role.description])}
+          />
         </Card>
       </div>
 
       <div className="overview-grid">
         <Card>
           <CardHeader title="Tenant & plan" subtitle="Live billing contract" icon={Database} />
-          {!plans && !tenant ? <DataState status="unavailable" message="Billing endpoints did not return data." /> : (
+          {plan ? (
             <>
-              <p className="v-muted">Plan: <strong>{formatValue(tenant?.plan || tenant?.tier || plans?.default || 'Standard')}</strong></p>
-              <p className="v-muted">Tenant: {formatValue(tenant?.name || tenant?.workspace || 'Default workspace')}</p>
+              <p className="v-muted">Plan: <strong>{formatValue(plan)}</strong></p>
+              <p className="v-muted">Tenant: {formatValue(tenant?.name || tenant?.workspace || tenant?.tenant)}</p>
               {plans?.plans && <pre className="v-code">{JSON.stringify(plans.plans, null, 2)}</pre>}
             </>
-          )}
+          ) : <DataState status="unavailable" title="No plan returned by billing" message="The billing API did not return a plan. No fallback plan is presented as measured." requires="GET /api/v1/billing/plans" />}
         </Card>
 
         <Card>
@@ -73,35 +144,27 @@ export default function Admin() {
             <li>Runs store config hash, provider chain, module statuses and artifacts.</li>
             <li>Evidence links are preserved with every module finding.</li>
             <li>Provider failures and unavailable states are logged, not masked.</li>
-            <li>Set retention and PII policy in deployment config before handling client data.</li>
+            <li>Retention and PII policy are deployment decisions, not UI settings.</li>
           </ul>
-          <div className="quick-actions">
-            <Link className="quick-action" to="/runs">Inspect run history</Link>
-            <Link className="quick-action" to="/integrations">Provider health</Link>
-          </div>
+          <Badge tone="good">Evidence-linked claims</Badge>
         </Card>
       </div>
 
       <Card>
-        <CardHeader title="Governance checklist" subtitle="Release gates for enterprise use" icon={KeyRound} />
+        <CardHeader
+          title="Governance checklist"
+          subtitle={`${checkedCount}/${CHECKLIST_ITEMS.length} confirmed in this browser — not server enforcement`}
+          icon={KeyRound}
+        />
         <div className="checklist">
-          {[
-            'Strong SECRET_KEY configured',
-            'REQUIRE_AUTH enabled',
-            'CORS locked to known origins',
-            'SSO / SAML / OIDC configured server-side',
-            'API key vault and rotation policy',
-            'Audit log retention defined',
-            'PII redaction rules reviewed',
-            'Legal / FTC disclosure review completed',
-          ].map((item) => (
+          {CHECKLIST_ITEMS.map((item) => (
             <label key={item} className="checklist-row">
-              <input type="checkbox" />
+              <input type="checkbox" checked={Boolean(checklist[item])} onChange={(event) => toggleItem(item, event.target.checked)} />
               <span>{item}</span>
             </label>
           ))}
         </div>
-        <p className="v-muted">These checkboxes are a local readiness aid. They do not claim server-side enforcement.</p>
+        <p className="v-muted">This checklist is a local readiness aid and persists in this browser. It never claims server-side enforcement.</p>
       </Card>
     </>
   );

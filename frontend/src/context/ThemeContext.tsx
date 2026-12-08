@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { THEME_KEY } from '../config/app';
 
 type Theme = 'light' | 'dark';
 
@@ -9,15 +10,20 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
+const EXPLICIT_KEY = `${THEME_KEY}:explicit`;
+
+function storedTheme(): Theme | null {
+  try {
+    const raw = window.localStorage.getItem(THEME_KEY);
+    return raw === 'light' || raw === 'dark' ? raw : null;
+  } catch {
+    return null;
+  }
+}
 
 function getInitialTheme(): Theme {
   if (typeof window === 'undefined') return 'dark';
-  const stored = window.localStorage.getItem('openseo-theme');
-  if (stored === 'light' || stored === 'dark') return stored;
-  if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
-    return 'light';
-  }
-  return 'dark';
+  return storedTheme() ?? (window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
@@ -27,8 +33,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const root = document.documentElement;
     root.setAttribute('data-theme', theme);
     try {
-      window.localStorage.setItem('openseo-theme', theme);
-    } catch (_) {
+      window.localStorage.setItem(THEME_KEY, theme);
+    } catch {
       /* ignore storage errors */
     }
     const meta = document.querySelector('meta[name="theme-color"]');
@@ -37,11 +43,33 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
   }, [theme]);
 
+  useEffect(() => {
+    if (!window.matchMedia) return;
+    try {
+      if (window.localStorage.getItem(EXPLICIT_KEY)) return;
+    } catch {
+      return;
+    }
+    const media = window.matchMedia('(prefers-color-scheme: light)');
+    const onChange = (event: MediaQueryListEvent) => setThemeState(event.matches ? 'light' : 'dark');
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, []);
+
+  const setTheme = (next: Theme) => {
+    try {
+      window.localStorage.setItem(EXPLICIT_KEY, '1');
+    } catch {
+      /* ignore */
+    }
+    setThemeState(next);
+  };
+
   const value = useMemo<ThemeContextValue>(
     () => ({
       theme,
-      toggleTheme: () => setThemeState((t) => (t === 'dark' ? 'light' : 'dark')),
-      setTheme: setThemeState,
+      toggleTheme: () => setTheme(theme === 'dark' ? 'light' : 'dark'),
+      setTheme,
     }),
     [theme],
   );

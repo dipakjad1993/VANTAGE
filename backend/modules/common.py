@@ -91,10 +91,19 @@ def _update_progress(brand_id, **kwargs):
         "current_module_label": "",
         "elapsed_secs": 0,
         "eta_secs": 0,
+        "percent": 0,
+        "message": "Preparing analysis",
+        "job_id": None,
         "modules": {},
     })
     state.update(kwargs)
     state["updated_at"] = _now_utc()
+    total = state.get("total_modules") or 0
+    index = state.get("module_index") or 0
+    state["percent"] = round(min(100, ((index + 1) / total) * 100), 1) if total else 0
+    state["message"] = (
+        str(state.get("current_module_label") or state.get("current_module") or state.get("status") or "Running").strip()
+    )
     try:
         os.makedirs("data/analysis_progress", exist_ok=True)
         with open(_progress_path(brand_id), "w", encoding="utf-8") as f:
@@ -774,13 +783,15 @@ async def _da_embed(mentions):
 
 
 def _result(feature_name, method, data):
+    payload = dict(data or {})
     return {
         "feature_name": feature_name,
         "status": "ok",
-        "verified": True,
+        # A module may explicitly declare unverified output (e.g. unwrapped LLM text).
+        "verified": bool(payload.get("verified", True)),
         "method": method,
         "retrieved_at": _now_utc(),
-        **data,
+        **payload,
     }
 
 

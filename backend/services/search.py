@@ -385,9 +385,11 @@ async def search_news(query: str, brand_name: str = "", num: int = 10) -> Any:
         cleaned = _clean_results(bing, query, brand_name, 0.2)
         return VerifiedData(
             value=cleaned or bing[:num],
-            source="bing_news_rss", method="bing_news_rss+relevance_filter",
-            retrieved_at=utcnow_iso(), confidence=1.0, verified=True,
-            metadata={"query": query, "raw_count": len(bing), "kept": len(cleaned)},
+            source="bing_news_rss",
+            method="bing_news_rss+relevance_filter" if cleaned else "bing_news_rss+UNFILTERED_FALLBACK",
+            retrieved_at=utcnow_iso(), confidence=1.0 if cleaned else 0.4, verified=bool(cleaned),
+            metadata={"query": query, "raw_count": len(bing), "kept": len(cleaned),
+                      "relevance_filter_passed": bool(cleaned)},
         )
 
     try:
@@ -422,9 +424,11 @@ async def search_news(query: str, brand_name: str = "", num: int = 10) -> Any:
         cleaned = _clean_results(results, query, brand_name, 0.2)
         return VerifiedData(
             value=cleaned or results[:num],
-            source="google_news_rss", method="google_news_rss+relevance_filter",
-            retrieved_at=utcnow_iso(), confidence=1.0, verified=True,
-            metadata={"query": query, "raw_count": len(results), "kept": len(cleaned)},
+            source="google_news_rss",
+            method="google_news_rss+relevance_filter" if cleaned else "google_news_rss+UNFILTERED_FALLBACK",
+            retrieved_at=utcnow_iso(), confidence=1.0 if cleaned else 0.4, verified=bool(cleaned),
+            metadata={"query": query, "raw_count": len(results), "kept": len(cleaned),
+                      "relevance_filter_passed": bool(cleaned)},
         )
     except Exception as e:  # noqa: BLE001
         return UnavailableData(reason=f"News search failed: {e}", requires="Internet access")

@@ -1,5 +1,6 @@
-import React from 'react';
-import { Globe2, Loader2, Sparkles, CheckCircle2, XCircle } from 'lucide-react';
+﻿import React from 'react';
+import { Link } from 'react-router-dom';
+import { Globe2, Loader2, Sparkles, CheckCircle2, XCircle, Plug } from 'lucide-react';
 
 export interface Spokesperson {
   name: string;
@@ -93,9 +94,9 @@ export const emptyIntake = (): IntakeState => ({
   riskScore: 10,
   tactics: ['digital_pr', 'guest_posts', 'podcasts', 'data_studies', 'expert_quotes'],
   blockedDomains: '',
-  blockedTopics: 'gambling, adult content, political controversy, crypto pump schemes',
-  maxOutreach: 20,
-  compName: 'Competitor Name Blacklist',
+  blockedTopics: '',
+  maxOutreach: 10,
+  compName: '',
   compType: 'restricted_keywords',
   compContent: '',
 });
@@ -107,13 +108,20 @@ interface Props {
   busy?: boolean;
 }
 
-const F = ({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) => (
-  <div className="fg">
-    <label>{label}</label>
-    {children}
-    {hint && <div className="field-hint">{hint}</div>}
-  </div>
-);
+const F = ({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) => {
+  const id = React.useId();
+  const hintId = `${id}-hint`;
+  const field = React.isValidElement<{ id?: string; 'aria-describedby'?: string }>(children)
+    ? React.cloneElement(children, { id, 'aria-describedby': hint ? hintId : undefined })
+    : children;
+  return (
+    <div className="fg">
+      <label htmlFor={id}>{label}</label>
+      {field}
+      {hint && <div className="field-hint" id={hintId}>{hint}</div>}
+    </div>
+  );
+};
 
 const I = (props: React.InputHTMLAttributes<HTMLInputElement>) => <input {...props} />;
 const TA = (props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea rows={3} {...props} />;
@@ -179,7 +187,7 @@ const LINK_PROVIDER_OPTIONS = [
   { v: 'serpapi', l: 'SerpAPI Google SERPs' },
 ];
 
-export default function IntakeForm({ value, onChange }: Props) {
+export default function IntakeForm({ value, onChange, onSubmit, busy }: Props) {
   const [urlInput, setUrlInput] = React.useState('');
   const [fetching, setFetching] = React.useState(false);
   const [fetchError, setFetchError] = React.useState('');
@@ -300,8 +308,19 @@ export default function IntakeForm({ value, onChange }: Props) {
   };
 
   return (
-    <div className="intake-form">
-      {/* URL auto-fetch bar */}
+    <form
+      className="intake-form"
+      onSubmit={(event) => { event.preventDefault(); onSubmit?.(); }}
+      aria-label="Brand intake"
+    >
+      <div className="intake-form-head">
+        <div>
+          <strong>Intake scope</strong>
+          <p className="field-hint">Fields marked as measured are stored with the brand and used to scope analysis. Provider credentials are configured server-side.</p>
+        </div>
+        <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Starting analysis…' : 'Save intake & run analysis'}</button>
+      </div>
+
       <div className="url-fetch-bar">
         <div className="url-fetch-icon"><Globe2 size={18} /></div>
         <div className="url-fetch-main">
@@ -340,10 +359,10 @@ export default function IntakeForm({ value, onChange }: Props) {
         <h3 className="intake-section-title">1 · Core Entity &amp; Brand Schema Data</h3>
         <div className="intake-grid">
           <F label="Brand name">
-            <I value={value.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. SERPrecon" />
+            <I value={value.name} onChange={(e) => set('name', e.target.value)} placeholder="Your organisation name" />
           </F>
           <F label="Brand domain">
-            <I value={value.domain} onChange={(e) => set('domain', e.target.value)} placeholder="serprecon.com" />
+            <I value={value.domain} onChange={(e) => set('domain', e.target.value)} placeholder="your-domain.com" />
           </F>
           <F label="Description" hint="Used for entity resolution across knowledge graphs.">
             <I value={value.description} onChange={(e) => set('description', e.target.value)} placeholder="What the brand does, in one sentence" />
@@ -371,7 +390,7 @@ export default function IntakeForm({ value, onChange }: Props) {
             <I value={value.wikidataId} onChange={(e) => set('wikidataId', e.target.value)} placeholder="Q1954843" />
           </F>
           <F label="Crunchbase entity">
-            <I value={value.crunchbaseId} onChange={(e) => set('crunchbaseId', e.target.value)} placeholder="serprecon" />
+            <I value={value.crunchbaseId} onChange={(e) => set('crunchbaseId', e.target.value)} placeholder="your-company-slug" />
           </F>
           <F label="Wikipedia URL">
             <I value={value.wikipediaUrl} onChange={(e) => set('wikipediaUrl', e.target.value)} placeholder="https://en.wikipedia.org/wiki/…" />
@@ -441,13 +460,13 @@ export default function IntakeForm({ value, onChange }: Props) {
               <I value={c.name} onChange={(e) => {
                 const list = value.competitors.map((x, j) => (j === i ? { ...x, name: e.target.value } : x));
                 set('competitors', list);
-              }} placeholder="e.g. CrowdStrike" />
+              }} placeholder="Competitor name" />
             </F>
             <F label="Domain">
               <I value={c.domain} onChange={(e) => {
                 const list = value.competitors.map((x, j) => (j === i ? { ...x, domain: e.target.value } : x));
                 set('competitors', list);
-              }} placeholder="crowdstrike.com" />
+              }} placeholder="competitor.com" />
             </F>
             <F label="Wikidata ID">
               <I value={c.wikidata_id} onChange={(e) => {
@@ -482,22 +501,11 @@ export default function IntakeForm({ value, onChange }: Props) {
           <F label="Bot crawl / log API" hint="Log-file or bot-crawl endpoint. Monitors spider re-crawls after citation spikes.">
             <I value={value.botCrawlApi} onChange={(e) => set('botCrawlApi', e.target.value)} placeholder="https://…/crawl-logs or provider name" />
           </F>
-          <F label="Ahrefs API key" hint="Link graph, anchor distribution, link velocity.">
-            <I type="password" value={value.ahrefs} onChange={(e) => set('ahrefs', e.target.value)} placeholder="Stored in brand config; engine also reads .env" />
-          </F>
-          <F label="Majestic API key">
-            <I type="password" value={value.majestic} onChange={(e) => set('majestic', e.target.value)} placeholder="—" />
-          </F>
-          <F label="Moz Access ID">
-            <I type="password" value={value.mozId} onChange={(e) => set('mozId', e.target.value)} placeholder="—" />
-          </F>
-          <F label="Moz Secret key">
-            <I type="password" value={value.mozSecret} onChange={(e) => set('mozSecret', e.target.value)} placeholder="—" />
-          </F>
         </div>
         <div className="field-hint" style={{ marginTop: '0.6rem' }}>
-          Provider integrations also honor <code>.env</code> (AHREFS_API_KEY, MAJESTIC_API_KEY, MOZ_ACCESS_KEY / MOZ_SECRET_KEY, GSC_CREDENTIALS_FILE, GA4_PROPERTY_ID). Keys entered here are saved to the brand's credential vault via the API.
+          Provider keys are never collected in the browser. Configure AHREFS_API_KEY, MAJESTIC_API_KEY, MOZ_ACCESS_KEY / MOZ_SECRET_KEY, GSC_CREDENTIALS_FILE and GA4_PROPERTY_ID in the server environment or encrypted vault.
         </div>
+        <Link className="btn btn-ghost" to="/integrations"><Plug size={14} /> Configure providers server-side</Link>
         <div className="checkbox-group">
           <div className="checkbox-title">Link-graph providers to use for this brand (anchor distribution, velocity)</div>
           <div className="checkbox-list">
@@ -600,7 +608,7 @@ export default function IntakeForm({ value, onChange }: Props) {
         </div>
         <div className="intake-grid">
           <F label="Compliance rule name">
-            <I value={value.compName} onChange={(e) => set('compName', e.target.value)} placeholder="Competitor Name Blacklist" />
+            <I value={value.compName} onChange={(e) => set('compName', e.target.value)} placeholder="Rule name" />
           </F>
           <F label="Compliance rule type">
             <select value={value.compType} onChange={(e) => set('compType', e.target.value)}>
@@ -611,10 +619,15 @@ export default function IntakeForm({ value, onChange }: Props) {
             </select>
           </F>
           <F label="Compliance rule content" hint="FTC/SEC guardrail checked before any automated outreach text.">
-            <TA value={value.compContent} onChange={(e) => set('compContent', e.target.value)} placeholder="CrowdStrike, Palo Alto Networks, SentinelOne, Fortinet" />
+            <TA value={value.compContent} onChange={(e) => set('compContent', e.target.value)} placeholder="Comma-separated restricted terms or entities" />
           </F>
         </div>
       </section>
-    </div>
+
+      <div className="intake-form-foot">
+        <p className="field-hint">Ready to run? VANTAGE only reports signals it can verify from live sources. Unavailable modules stay unavailable.</p>
+        <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Starting analysis…' : 'Save intake & run analysis'}</button>
+      </div>
+    </form>
   );
 }

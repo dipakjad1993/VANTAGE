@@ -36,8 +36,8 @@ async def pr_hooks(brand_id: int) -> dict:
     if not os.path.exists(path):
         return {"status": "no_results"}
     data = json.load(open(path, encoding="utf-8", errors="replace"))
-    mods = data.get("modules", {})
-    return mods.get("pr_hooks", {"status": "missing"})
+    sections = data.get("sections", {})
+    return sections.get("pr_hooks", {"status": "missing"})
 
 
 async def bot_governance(brand_id: int) -> dict:

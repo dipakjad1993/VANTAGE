@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ListChecks, Plus, Download, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { apiUrl, deleteJson, getJson, patchJson, postJson, safeGet } from '../lib/http';
-import { Badge, Card, CardHeader, EmptyState, LoadingBlock, PageHeader, DataState } from '../components/ui';
+import { Badge, Card, CardHeader, ConfirmDialog, DataState, EmptyState, KpiCard, LoadingBlock, PageHeader, Tabs } from '../components/ui';
 
 type Priority = 'P0' | 'P1' | 'P2';
 type Status = 'open' | 'in-progress' | 'done';
@@ -52,7 +52,8 @@ export default function ActionCenter() {
   const [newTitle, setNewTitle] = useState('');
   const [newOwner, setNewOwner] = useState('');
   const [newPriority, setNewPriority] = useState<Priority>('P1');
-  const seededFor = useRef<Set<number>>(new Set());
+  const saveTimers = useRef<Record<string, number>>({});
+  const [deleteId, setDeleteId] = useState<string | null>(null);
 
   const load = useCallback(async (brandId: number) => {
     const res = await getJson<{ actions?: any[] }>(`/actions/${brandId}`);
@@ -79,41 +80,47 @@ export default function ActionCenter() {
     return () => { live = false; };
   }, [selectedBrandId, load, notify]);
 
-  useEffect(() => {
-    if (!selectedBrandId || !result || loading) return;
-    if (seededFor.current.has(selectedBrandId) || actions.length > 0) return;
+  const seedFromRun = () => {
+    if (!selectedBrandId || !result) return;
     const sec = result?.sections ?? {};
     const candidates = Object.entries(sec)
       .map(([key, module]: any) => ({ key, module, score: scoreOf(module) }))
       .filter(({ module, score }) => module?.recommendation && (score == null || score < 60))
       .slice(0, 10);
-    if (!candidates.length) return;
-    seededFor.current.add(selectedBrandId);
+    if (!candidates.length) {
+      notify('No low-scoring module recommendations are available to seed.', 'info');
+      return;
+    }
     Promise.all(candidates.map(({ key, module, score }) => postJson(`/actions/${selectedBrandId}`, {
       title: String(module.recommendation || module.executive_takeaway || `Improve ${key.replace(/_/g, ' ')}`).slice(0, 240),
       module: key,
       priority: score != null && score < 30 ? 'P0' : score != null && score < 45 ? 'P1' : 'P2',
-      evidence: `/modules?q=${encodeURIComponent(key)}`,
+      evidence: `/modules/${key}`,
       status: 'open',
     }))).then(() => load(selectedBrandId)).then((rows) => {
       setActions(rows);
-      if (rows.length) notify(`Seeded ${rows.length} actions from the latest run`, 'success');
-    }).catch(() => undefined);
-  }, [result, selectedBrandId, actions.length, loading, load, notify]);
+      notify(`Seeded ${Math.min(rows.length, candidates.length)} actions from the latest run.`, 'success');
+    }).catch((err) => notify(err instanceof Error ? err.message : 'Could not seed actions', 'error'));
+  };
 
   const update = (id: string, patch: Partial<ActionItem>) => {
     const previous = actions;
-    setActions(actions.map((a) => a.id === id ? { ...a, ...patch } : a));
+    setActions(actions.map((action) => action.id === id ? { ...action, ...patch } : action));
     if (!selectedBrandId) return;
-    patchJson(`/actions/${selectedBrandId}/${id}`, patch).catch((err) => {
-      setActions(previous);
-      notify(err instanceof Error ? err.message : 'Could not update action', 'error');
-    });
+    const timer = saveTimers.current[id];
+    if (timer) window.clearTimeout(timer);
+    saveTimers.current[id] = window.setTimeout(() => {
+      delete saveTimers.current[id];
+      patchJson(`/actions/${selectedBrandId}/${id}`, patch).catch((err) => {
+        setActions(previous);
+        notify(err instanceof Error ? err.message : 'Could not update action', 'error');
+      });
+    }, 450);
   };
 
   const remove = (id: string) => {
     const previous = actions;
-    setActions(actions.filter((a) => a.id !== id));
+    setActions(actions.filter((action) => action.id !== id));
     if (!selectedBrandId) return;
     deleteJson(`/actions/${selectedBrandId}/${id}`).catch((err) => {
       setActions(previous);
@@ -163,7 +170,7 @@ export default function ActionCenter() {
         eyebrow="Execution"
         title={<>Action <span className="gradient-text">Center</span></>}
         subtitle="Turn every recommendation into owned, prioritized work with evidence links and export to CSV or your task tracker."
-        actions={<><button type="button" className="btn btn-ghost" onClick={exportCsv} disabled={!actions.length}><Download size={15} /> Export CSV</button><select className="v-input slim" defaultValue="" disabled={!actions.length} onChange={(e) => { if (e.target.value) exportApi(e.target.value as 'jira' | 'asana' | 'slack'); e.currentTarget.value = ''; }} aria-label="Export to task tracker">
+        actions={<><button type="button" className="btn btn-ghost" onClick={seedFromRun} disabled={!result} title="Create actions from low-scoring modules in the latest run">Seed from run</button><button type="button" className="btn btn-ghost" onClick={exportCsv} disabled={!actions.length}><Download size={15} /> Export CSV</button><select className="v-input slim" defaultValue="" disabled={!actions.length} onChange={(e) => { if (e.target.value) exportApi(e.target.value as 'jira' | 'asana' | 'slack'); e.currentTarget.value = ''; }} aria-label="Export to task tracker">
           <option value="" disabled>Export to…</option>
           <option value="jira">Jira CSV</option>
           <option value="asana">Asana CSV</option>
@@ -176,10 +183,10 @@ export default function ActionCenter() {
       {selectedBrand && !loading && (
         <>
           <div className="kpi-grid">
-            <div className="v-kpi tone-indigo"><div className="v-kpi-top"><span className="v-kpi-label">Open</span></div><div className="v-kpi-value">{counts.open}</div></div>
-            <div className="v-kpi tone-cyan"><div className="v-kpi-top"><span className="v-kpi-label">In progress</span></div><div className="v-kpi-value">{counts.progress}</div></div>
-            <div className="v-kpi tone-emerald"><div className="v-kpi-top"><span className="v-kpi-label">Done</span></div><div className="v-kpi-value">{counts.done}</div></div>
-            <div className="v-kpi tone-violet"><div className="v-kpi-top"><span className="v-kpi-label">Total</span></div><div className="v-kpi-value">{actions.length}</div></div>
+            <KpiCard label="Open" value={counts.open} tone="indigo" sub="Awaiting an owner" />
+            <KpiCard label="In progress" value={counts.progress} tone="cyan" sub="Being remediated" />
+            <KpiCard label="Done" value={counts.done} tone="emerald" sub="Completed work" />
+            <KpiCard label="Total" value={actions.length} tone="violet" sub="Persisted per brand" />
           </div>
 
           {!result && !actions.length && <DataState status="info" title="No recommendations yet" message="Run an analysis so VANTAGE can seed actions from low-scoring modules, or add a manual action." />}
@@ -190,11 +197,16 @@ export default function ActionCenter() {
               subtitle="Persisted per brand by the API, so owners and status survive reloads and clients."
               icon={ListChecks}
               actions={
-                <div className="segmented" role="group" aria-label="Filter actions">
-                  {(['all', 'open', 'in-progress', 'done'] as const).map((f) => (
-                    <button key={f} type="button" className={filter === f ? 'active' : ''} onClick={() => setFilter(f)}>{f}</button>
-                  ))}
-                </div>
+                <Tabs
+                  value={filter}
+                  onChange={setFilter}
+                  items={[
+                    { key: 'all' as const, label: 'All', count: actions.length },
+                    { key: 'open' as const, label: 'Open', count: counts.open },
+                    { key: 'in-progress' as const, label: 'In progress', count: counts.progress },
+                    { key: 'done' as const, label: 'Done', count: counts.done },
+                  ]}
+                />
               }
             />
             {showNew && (
@@ -227,13 +239,22 @@ export default function ActionCenter() {
                       <select className="v-input slim" value={a.status} onChange={(e) => update(a.id, { status: e.target.value as Status })} aria-label={`Status for ${a.title}`}>
                         <option value="open">Open</option><option value="in-progress">In progress</option><option value="done">Done</option>
                       </select>
-                      <button type="button" className="icon-btn danger" onClick={() => remove(a.id)} aria-label={`Delete ${a.title}`}><Trash2 size={15} /></button>
+                      <button type="button" className="icon-btn danger" onClick={() => setDeleteId(a.id)} aria-label={`Delete ${a.title}`}><Trash2 size={15} /></button>
                     </div>
                   </article>
                 ))}
               </div>
             )}
           </Card>
+
+          <ConfirmDialog
+            open={deleteId !== null}
+            onCancel={() => setDeleteId(null)}
+            onConfirm={() => { if (deleteId) remove(deleteId); setDeleteId(null); }}
+            title="Delete this action?"
+            message="This removes the action from the persisted queue. The underlying evidence and run snapshot are not changed."
+            confirmLabel="Delete action"
+          />
         </>
       )}
     </>

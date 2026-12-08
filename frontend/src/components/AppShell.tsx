@@ -1,23 +1,16 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Bell, Boxes, FileText, History, LayoutDashboard, ListChecks, Menu, Network,
+  Boxes, Command, FileText, History, LayoutDashboard, ListChecks, Menu, Network,
   PenTool, Play, Plug, Search, Server, Settings, ShieldAlert, ShieldCheck,
   Sparkles, X,
 } from 'lucide-react';
-import { APP, NAV_SECTIONS } from '../config/app';
+import { APP, NAV_SECTIONS, ROLE_VIEWS, WORKFLOW_STEPS, type RoleKey } from '../config/app';
 import { useApp } from '../context/AppContext';
+import { useRole } from '../context/RoleContext';
 import ThemeToggle from './ThemeToggle';
-import { FEATURES } from '../data/features';
-
-const ROLES: Record<string, { label: string; paths: string[] }> = {
-  all: { label: 'Full workspace', paths: [] },
-  exec: { label: 'Executive', paths: ['/overview', '/ai-visibility', '/entity', '/runs', '/reports', '/actions'] },
-  seo: { label: 'SEO lead', paths: ['/overview', '/ai-visibility', '/entity', '/pr-mentions', '/risk', '/technical', '/runs', '/modules', '/deliverables', '/actions', '/reports'] },
-  pr: { label: 'PR & comms', paths: ['/overview', '/ai-visibility', '/entity', '/pr-mentions', '/runs', '/deliverables', '/actions', '/reports'] },
-  compliance: { label: 'Risk & compliance', paths: ['/overview', '/risk', '/technical', '/runs', '/modules', '/deliverables', '/actions', '/reports'] },
-  admin: { label: 'Workspace admin', paths: [] },
-};
+import CommandPalette from './CommandPalette';
+import Breadcrumbs from './Breadcrumbs';
 
 const ICONS: Record<string, React.ComponentType<{ size?: number | string; className?: string }>> = {
   LayoutDashboard,
@@ -37,18 +30,26 @@ const ICONS: Record<string, React.ComponentType<{ size?: number | string; classN
 };
 
 export default function AppShell() {
-  const { meta, brands, brandsLoading, selectedBrandId, selectBrand, toasts, dismissToast } = useApp();
+  const { meta, metaStatus, brands, brandsLoading, selectedBrandId, selectBrand, toasts, dismissToast } = useApp();
+  const { role, setRole, allowed } = useRole();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  const [role, setRole] = useState<string>(() => window.localStorage.getItem('vantage:role') || 'all');
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
 
-  useEffect(() => {
-    setMobileOpen(false);
-  }, [location.pathname]);
+  useEffect(() => setMobileOpen(false), [location.pathname]);
 
-  const allowed = ROLES[role]?.paths ?? [];
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
   const navSections = useMemo(
     () => NAV_SECTIONS.map((section) => ({
       ...section,
@@ -57,40 +58,31 @@ export default function AppShell() {
     [allowed],
   );
 
-  const searchIndex = useMemo(
-    () => [
-      ...navSections.flatMap((section) => section.items.map((item) => ({ label: item.label, hint: item.hint, to: item.to }))),
-      ...FEATURES.map((f) => ({ label: f.name, hint: f.tagline, to: `/modules?q=${encodeURIComponent(f.name)}` })),
-    ],
-    [navSections],
-  );
-
-  const changeRole = (value: string) => {
+  const changeRole = (value: RoleKey) => {
     setRole(value);
-    window.localStorage.setItem('vantage:role', value);
-    if (value === 'pr' && location.pathname === '/technical') navigate('/pr-mentions');
-    if (value === 'compliance' && location.pathname === '/pr-mentions') navigate('/risk');
-    if (value === 'exec' && ['/technical', '/modules', '/settings', '/admin'].includes(location.pathname)) navigate('/overview');
+    if (!allowed.includes(value) && value !== 'all' && value !== 'admin') {
+      const paths = ROLE_VIEWS[value].paths;
+      if (paths.length && !paths.includes(location.pathname)) navigate(paths[0]);
+    }
   };
 
-  const submitSearch = (e: FormEvent) => {
-    e.preventDefault();
-    const q = query.trim();
-    if (!q) return;
-    const hit = searchIndex.find((item) => item.label.toLowerCase().includes(q.toLowerCase()));
-    if (hit && !hit.to.includes('?q=')) {
-      navigate(hit.to);
-    } else {
-      navigate(`/modules?q=${encodeURIComponent(q)}`);
-    }
-    setQuery('');
+  const submitSearch = (event: FormEvent) => {
+    event.preventDefault();
+    setPaletteOpen(true);
   };
+
+  const activeStepIndex = WORKFLOW_STEPS.findIndex((step) => step.to === location.pathname);
 
   return (
     <div className="app-shell">
       <a href="#main-content" className="skip-link">Skip to main content</a>
 
-      <div className={`sidebar-scrim ${mobileOpen ? 'show' : ''}`} onClick={() => setMobileOpen(false)} aria-hidden="true" />
+      <div
+        className={`sidebar-scrim ${mobileOpen ? 'show' : ''}`}
+        onClick={() => setMobileOpen(false)}
+        onKeyDown={(event) => { if (event.key === 'Escape') setMobileOpen(false); }}
+        aria-hidden="true"
+      />
 
       <aside className={`sidebar vantage-sidebar ${mobileOpen ? 'open' : ''}`} aria-label="Primary navigation">
         <div className="sidebar-brand">
@@ -99,14 +91,24 @@ export default function AppShell() {
             <div className="sidebar-brand-name">{APP.name}</div>
             <div className="sidebar-brand-sub">Off-Page Intelligence</div>
           </div>
-          <button
-            type="button"
-            className="sidebar-close"
-            onClick={() => setMobileOpen(false)}
-            aria-label="Close navigation"
-          >
+          <button type="button" className="sidebar-close" onClick={() => setMobileOpen(false)} aria-label="Close navigation">
             <X size={18} />
           </button>
+        </div>
+
+        <div className="sidebar-workflow" aria-label="Workflow progress">
+          {WORKFLOW_STEPS.map((step, index) => (
+            <button
+              type="button"
+              key={step.key}
+              className={`workflow-step ${activeStepIndex === index ? 'active' : ''}`}
+              onClick={() => navigate(step.to)}
+              aria-current={activeStepIndex === index ? 'step' : undefined}
+            >
+              <span className="workflow-index">{index + 1}</span>
+              <span>{step.label}</span>
+            </button>
+          ))}
         </div>
 
         <nav className="sidebar-nav">
@@ -136,19 +138,14 @@ export default function AppShell() {
             <span>{APP.name} v{meta.version}</span>
             <span>{meta.enterprise_sections} sections</span>
           </div>
-          <div className="sidebar-rule">{APP.rule}</div>
+          <div className="sidebar-rule">{meta.rule || APP.rule}</div>
         </div>
       </aside>
 
       <div className="app-main">
         <header className="v-topbar">
           <div className="v-topbar-left">
-            <button
-              type="button"
-              className="icon-btn mobile-menu-btn"
-              onClick={() => setMobileOpen(true)}
-              aria-label="Open navigation"
-            >
+            <button type="button" className="icon-btn mobile-menu-btn" onClick={() => setMobileOpen(true)} aria-label="Open navigation">
               <Menu size={19} />
             </button>
 
@@ -156,12 +153,12 @@ export default function AppShell() {
               <span className="sr-only">Active brand</span>
               <select
                 value={selectedBrandId ?? ''}
-                onChange={(e) => selectBrand(e.target.value ? Number(e.target.value) : null)}
+                onChange={(event) => selectBrand(event.target.value ? Number(event.target.value) : null)}
                 disabled={brandsLoading}
               >
-                {brands.length === 0 && <option value="">{brandsLoading ? 'Loading brands\u2026' : 'No brands yet'}</option>}
-                {brands.map((b) => (
-                  <option key={b.id} value={b.id}>{b.name} ({b.domain})</option>
+                {brands.length === 0 && <option value="">{brandsLoading ? 'Loading brands…' : 'No brands yet'}</option>}
+                {brands.map((brand) => (
+                  <option key={brand.id} value={brand.id}>{brand.name} ({brand.domain})</option>
                 ))}
               </select>
             </label>
@@ -169,53 +166,55 @@ export default function AppShell() {
             <form className="global-search" onSubmit={submitSearch} role="search">
               <Search size={15} aria-hidden="true" />
               <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search pages, modules, signals\u2026"
-                aria-label="Search VANTAGE"
-                list="vantage-search-index"
+                value=""
+                readOnly
+                onClick={() => setPaletteOpen(true)}
+                placeholder="Search pages, modules, signals…"
+                aria-label="Open command palette"
               />
-              <datalist id="vantage-search-index">
-                {searchIndex.slice(0, 80).map((item, i) => <option key={i} value={item.label} />)}
-              </datalist>
+              <button type="submit" className="command-trigger" aria-label="Open command palette"><Command size={14} /> K</button>
             </form>
           </div>
 
           <div className="v-topbar-right">
             <label className="role-switcher" title="Role view">
               <span className="sr-only">Role view</span>
-              <select value={role} onChange={(e) => changeRole(e.target.value)}>
-                {Object.entries(ROLES).map(([key, r]) => <option key={key} value={key}>{r.label}</option>)}
+              <select value={role} onChange={(event) => changeRole(event.target.value as RoleKey)}>
+                {Object.entries(ROLE_VIEWS).map(([key, view]) => <option key={key} value={key}>{view.label}</option>)}
               </select>
             </label>
-            <span className="status-badge active">
-              <span className="w-1.5 h-1.5 rounded-full bg-[var(--success)] animate-pulse" />
-              Live
+            <span className={`status-badge ${metaStatus === 'live' ? 'active' : 'idle'}`} title={`Product metadata: ${metaStatus}`}>
+              <span className="status-dot" aria-hidden="true" />
+              {metaStatus === 'live' ? 'Live' : metaStatus === 'loading' ? 'Connecting' : 'API offline'}
             </span>
-            <button type="button" className="icon-btn" aria-label="Notifications" title="Notifications">
-              <Bell size={18} />
-            </button>
             <ThemeToggle />
             <div className="v-avatar" title="Workspace admin">VA</div>
           </div>
         </header>
+
+        <div className="v-context-bar">
+          <Breadcrumbs />
+          <span className="v-context-source">{meta.search_chain ? `Chain: ${meta.search_chain}` : 'Provider chain unavailable — /meta did not respond'}</span>
+        </div>
 
         <main id="main-content" className="app-content" tabIndex={-1}>
           <Outlet />
         </main>
 
         <footer className="app-footer">
-          <span>{APP.fullName} &bull; v{meta.version}</span>
-          <span>{APP.acronym}</span>
-          <span>{meta.enterprise_sections} sections &bull; {meta.routers} routers &bull; {APP.rule}</span>
+          <span>{APP.fullName} · v{meta.version}</span>
+          <span>{meta.rule || APP.rule}</span>
+          <Link to="/settings">Data policy &amp; settings</Link>
         </footer>
       </div>
 
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+
       <div className="v-toasts" role="status" aria-live="polite">
-        {toasts.map((t) => (
-          <div key={t.id} className={`v-toast ${t.type}`}>
-            <span>{t.message}</span>
-            <button type="button" onClick={() => dismissToast(t.id)} aria-label="Dismiss notification">
+        {toasts.map((toast) => (
+          <div key={toast.id} className={`v-toast ${toast.type}`}>
+            <span>{toast.message}</span>
+            <button type="button" onClick={() => dismissToast(toast.id)} aria-label="Dismiss notification">
               <X size={13} />
             </button>
           </div>

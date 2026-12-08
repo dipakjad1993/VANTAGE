@@ -1,22 +1,36 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { FileText } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { safeGet } from '../lib/http';
+import { getJson, safeGet } from '../lib/http';
 import Deliverables from './Deliverables';
-import { EmptyState, LoadingBlock, PageHeader } from '../components/ui';
+import { Badge, DataState, EmptyState, LoadingBlock, PageHeader } from '../components/ui';
 
 export default function DeliverablesPage() {
   const { selectedBrand, selectedBrandId } = useApp();
+  const { runId } = useParams();
   const [result, setResult] = useState<any>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!selectedBrandId) return;
-    let live = true; setLoading(true);
-    safeGet<any>(`/analysis/results/${selectedBrandId}`).then((r) => { if (live) { setResult(r && r.status !== 'no_results' ? r : null); setLoading(false); } });
+    let live = true;
+    setLoading(true);
+    setError(null);
+    const load = runId
+      ? getJson<any>(`/analysis/runs/${encodeURIComponent(runId)}`).catch((caught: any) => {
+          setError(caught?.message || 'Snapshot could not be loaded.');
+          return null;
+        })
+      : safeGet<any>(`/analysis/results/${selectedBrandId}`);
+    load.then((data) => {
+      if (!live) return;
+      setResult(data && data.status !== 'no_results' ? data : null);
+      setLoading(false);
+    });
     return () => { live = false; };
-  }, [selectedBrandId]);
+  }, [selectedBrandId, runId]);
 
   return (
     <>
@@ -26,9 +40,11 @@ export default function DeliverablesPage() {
         subtitle="Executive summary, module deep dives and evidence-backed recommendations. Every claim traces to a live source or explicit gap."
         actions={<Link to="/reports" className="btn btn-primary"><FileText size={15} /> Report Builder</Link>}
       />
+      {runId && <p className="field-hint">Snapshot: <code>{runId.slice(0, 20)}</code> <Badge tone="info">Historical</Badge></p>}
+      {error && <DataState status="error" title="Snapshot could not be loaded" message={error} requires="GET /api/v1/analysis/runs/{runId}" />}
       {!selectedBrand && <EmptyState title="No brand selected" message="Select a brand to view its deliverables." action={<Link to="/run" className="btn btn-primary">Run analysis</Link>} />}
       {selectedBrand && loading && <LoadingBlock label="Loading deliverables…" />}
-      {selectedBrand && !loading && !result && <EmptyState title="No deliverables yet" message="Run a full analysis to generate deliverables." action={<Link to="/run" className="btn btn-primary">Run analysis</Link>} />}
+      {selectedBrand && !loading && !result && !error && <EmptyState title="No deliverables yet" message="Run a full analysis to generate deliverables." action={<Link to="/run" className="btn btn-primary">Run analysis</Link>} />}
       {result && selectedBrand && (
         <Deliverables
           summary={result.summary || {}}

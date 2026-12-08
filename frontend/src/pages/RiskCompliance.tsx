@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ShieldAlert, Link2Off, Scale, Bot } from 'lucide-react';
+import { ShieldAlert, Link2Off, Scale, Bot, Fingerprint } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { safeGet, formatNumber } from '../lib/http';
 import { Card, CardHeader, DataState, EmptyState, KpiCard, LoadingBlock, PageHeader, Badge } from '../components/ui';
@@ -24,6 +24,7 @@ export default function RiskCompliance() {
   const negative = sec.negative_seo ?? {};
   const ftc = sec.ftc_compliance ?? sec.compliance ?? {};
   const bot = sec.bot_governance ?? {};
+  const citation = sec.rag_defense ?? sec.rag_repair ?? sec.rag_cache_poisoning ?? {};
   const riskRows = Object.entries(sec).filter(([, v]: any) => v && typeof v === 'object' && typeof v.score === 'number' && v.score < 45).sort((a: any, b: any) => a[1].score - b[1].score);
 
   return (
@@ -39,15 +40,45 @@ export default function RiskCompliance() {
             <KpiCard label="Disclosure score" value={formatNumber(ftc.ftc_score ?? ftc.score)} sub="FTC / editorial compliance" icon={Scale} tone="violet" />
             <KpiCard label="Bot governance" value={formatNumber(bot.governance_score_0_100 ?? bot.score)} sub="LLM / crawler policy" icon={Bot} tone="cyan" />
           </div>
+          <Card>
+            <CardHeader
+              title="Citation integrity"
+              subtitle="Unsupported AI claims and poisoned-source exposure"
+              icon={Fingerprint}
+              actions={<Link to="/modules/rag_defense" className="btn btn-ghost">Inspect evidence</Link>}
+            />
+            {citation.status === 'unavailable' || !citation.executive_takeaway ? (
+              <DataState
+                status="unavailable"
+                title="Citation integrity not measured in this run"
+                message="Published 2026 research found 11% of ~98,000 atomic claims in AI Overviews unsupported by their cited pages, and that one polluted page can shift up to 27% of recommendations. VANTAGE reports the gap instead of estimating it."
+                requires="RAG hallucination / cache-poisoning modules"
+              />
+            ) : (
+              <>
+                <p className="v-muted">{citation.executive_takeaway}</p>
+                <div className="metric-tiles">
+                  <div className="v-metric-tile"><span>Status</span><strong>{citation.status || 'measured'}</strong></div>
+                  <div className="v-metric-tile"><span>Confidence</span><strong>{formatNumber(citation.confidence)}</strong></div>
+                  <div className="v-metric-tile"><span>Sources</span><strong>{Array.isArray(citation.sources) ? citation.sources.length : '\u2014'}</strong></div>
+                </div>
+              </>
+            )}
+          </Card>
           <div className="overview-grid">
-            {[toxic, negative, ftc, bot].map((m: any, i) => (
-              <Card key={i}>
-                <CardHeader title={['Toxic backlinks', 'Negative SEO', 'Disclosure risk', 'Bot governance'][i]} subtitle={m.status || 'module'} icon={[Link2Off, ShieldAlert, Scale, Bot][i]} />
-                {m.status === 'unavailable' || !m.executive_takeaway ? <DataState status="unavailable" message={m.reason || 'No verified data for this risk module.'} /> : (
+            {[
+              { title: 'Toxic backlinks', module: toxic, icon: Link2Off },
+              { title: 'Negative SEO', module: negative, icon: ShieldAlert },
+              { title: 'Disclosure risk', module: ftc, icon: Scale },
+              { title: 'Bot governance', module: bot, icon: Bot },
+            ].map(({ title, module, icon: Icon }) => (
+              <Card key={title}>
+                <CardHeader title={title} subtitle={module.status || 'module'} icon={Icon} />
+                {module.status === 'unavailable' || module.status === 'error' ? <DataState status="unavailable" message={module.reason || 'No verified data for this risk module.'} /> : (
                   <>
-                    <p className="v-muted">{m.executive_takeaway}</p>
-                    {m.recommendation && <p>{m.recommendation}</p>}
-                    <Badge tone={typeof m.score === 'number' && m.score < 45 ? 'bad' : 'good'}>{formatNumber(m.score)}</Badge>
+                    <p className="v-muted">{module.executive_takeaway || 'Measured signal with evidence attached.'}</p>
+                    {module.recommendation && <p>{module.recommendation}</p>}
+                    <Badge tone={typeof module.score === 'number' && module.score < 45 ? 'bad' : 'good'}>{formatNumber(module.score)}</Badge>
                   </>
                 )}
               </Card>
@@ -58,7 +89,7 @@ export default function RiskCompliance() {
             {riskRows.length === 0 ? <p className="v-muted">No modules below the 45-point risk threshold.</p> : (
               <div className="delta-list">
                 {riskRows.slice(0, 12).map(([key, m]: any) => (
-                  <Link key={key} className="delta-row" to={`/modules?q=${key}`}>
+                  <Link key={key} className="delta-row" to={`/modules/${key}`}>
                     <span>{key.replace(/_/g, ' ')}</span>
                     <span className="v-muted">{String(m.executive_takeaway || m.recommendation || '').slice(0, 90)}</span>
                     <Badge tone="bad">{formatNumber(m.score)}</Badge>

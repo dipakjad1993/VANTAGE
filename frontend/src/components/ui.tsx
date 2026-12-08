@@ -1,5 +1,8 @@
-import React from 'react';
-import { AlertTriangle, CheckCircle2, Info, Loader2, ShieldAlert, X, XCircle } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle, Check, CheckCircle2, Clock, Copy, Info, Loader2, ShieldAlert, X, XCircle,
+} from 'lucide-react';
+import { freshnessLabel } from '../config/evidence';
 
 export function PageHeader({
   eyebrow,
@@ -245,15 +248,42 @@ export function EvidenceDrawer({
   subtitle?: React.ReactNode;
   data: any;
 }) {
-  React.useEffect(() => {
+  const drawerRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (e.key !== 'Tab' || !drawerRef.current) return;
+      const focusable = Array.from(
+        drawerRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input, select, textarea, summary, [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
     document.addEventListener('keydown', onKey);
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    const timer = window.setTimeout(() => drawerRef.current?.querySelector<HTMLElement>('button')?.focus(), 0);
     return () => {
+      window.clearTimeout(timer);
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = previous;
+      previouslyFocused?.focus?.();
     };
   }, [open, onClose]);
 
@@ -266,7 +296,7 @@ export function EvidenceDrawer({
 
   return (
     <div className="evidence-scrim" role="presentation" onClick={onClose}>
-      <aside className="evidence-drawer" role="dialog" aria-modal="true" aria-label="Evidence drawer" onClick={(e) => e.stopPropagation()}>
+      <aside ref={drawerRef} className="evidence-drawer" role="dialog" aria-modal="true" aria-label="Evidence drawer" onClick={(e) => e.stopPropagation()}>
         <div className="evidence-head">
           <div>
             <p className="v-eyebrow">Evidence</p>
@@ -347,8 +377,9 @@ export function DataTable({
   return (
     <div className="v-table-wrap">
       <table className="v-table">
+        <caption className="sr-only">{`${rows.length} row${rows.length === 1 ? '' : 's'} of ${columns.join(', ')}`}</caption>
         <thead>
-          <tr>{columns.map((c) => <th key={c}>{c}</th>)}</tr>
+          <tr>{columns.map((c) => <th key={c} scope="col">{c}</th>)}</tr>
         </thead>
         <tbody>
           {rows.map((row, i) => (
@@ -387,5 +418,155 @@ export function MetricTile({ label, value }: { label: string; value: React.React
       <span>{label}</span>
       <strong>{value}</strong>
     </div>
+  );
+}
+
+export function Skeleton({ width = '100%', height = 14, count = 1 }: { width?: string | number; height?: number; count?: number }) {
+  return (
+    <div className="v-skeleton-group" aria-hidden="true">
+      {Array.from({ length: count }, (_, i) => (
+        <span key={i} className="v-skeleton" style={{ width, height }} />
+      ))}
+    </div>
+  );
+}
+
+export function FreshnessChip({ retrievedAt, thresholdDays = 7 }: { retrievedAt?: string | null; thresholdDays?: number }) {
+  const info = freshnessLabel(retrievedAt);
+  const stale = info.stale || (retrievedAt ? (Date.now() - Date.parse(retrievedAt)) / 86_400_000 > thresholdDays : true);
+  return (
+    <span className={`v-freshness ${stale ? 'stale' : 'fresh'}`} title={retrievedAt ? `Retrieved ${retrievedAt}` : 'No retrieval timestamp'}>
+      <Clock size={12} aria-hidden="true" /> {info.label}{stale ? ' · stale' : ''}
+    </span>
+  );
+}
+
+export function ProvenanceChip({ label = 'Verified source', href }: { label?: string; href?: string }) {
+  if (!href) return <span className="v-provenance unavailable"><ShieldAlert size={12} /> No source</span>;
+  return (
+    <a className="v-provenance" href={href} target="_blank" rel="noopener noreferrer" title={href}>
+      <CheckCircle2 size={12} /> {label}
+    </a>
+  );
+}
+
+export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  };
+  return (
+    <button type="button" className="btn btn-ghost btn-sm" onClick={copy} aria-label={label}>
+      {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? 'Copied' : label}
+    </button>
+  );
+}
+
+export function Tooltip({ text, children }: { text: string; children: React.ReactNode }) {
+  return <span className="v-tooltip" tabIndex={0} role="note" aria-label={text}><span className="v-tooltip-body">{text}</span>{children}</span>;
+}
+
+export function Modal({ open, onClose, title, children, actions }: {
+  open: boolean;
+  onClose: () => void;
+  title: React.ReactNode;
+  children: React.ReactNode;
+  actions?: React.ReactNode;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = previous;
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+  return (
+    <div className="modal-scrim" onMouseDown={onClose} aria-hidden="true">
+      <div className="v-modal" role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : 'Dialog'} onMouseDown={(e) => e.stopPropagation()}>
+        <div className="v-modal-head">
+          <h2>{title}</h2>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close dialog"><X size={18} /></button>
+        </div>
+        <div className="v-modal-body">{children}</div>
+        {actions && <div className="v-modal-actions">{actions}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function ConfirmDialog({ open, onCancel, onConfirm, title, message, confirmLabel = 'Confirm' }: {
+  open: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+  title: string;
+  message: React.ReactNode;
+  confirmLabel?: string;
+}) {
+  return (
+    <Modal
+      open={open}
+      onClose={onCancel}
+      title={title}
+      actions={
+        <>
+          <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancel</button>
+          <button type="button" className="btn btn-danger" onClick={onConfirm}>{confirmLabel}</button>
+        </>
+      }
+    >
+      <p className="v-muted">{message}</p>
+    </Modal>
+  );
+}
+
+export function Tabs<T extends string>({ value, onChange, items }: {
+  value: T;
+  onChange: (next: T) => void;
+  items: Array<{ key: T; label: string; count?: number }>;
+}) {
+  return (
+    <div className="v-tabs" role="tablist">
+      {items.map((item) => (
+        <button
+          key={item.key}
+          type="button"
+          role="tab"
+          aria-selected={value === item.key}
+          className={`v-tab ${value === item.key ? 'active' : ''}`}
+          onClick={() => onChange(item.key)}
+        >
+          {item.label}{typeof item.count === 'number' && <span className="v-tab-count">{item.count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Pagination({ page, pageSize, total, onPage }: {
+  page: number;
+  pageSize: number;
+  total: number;
+  onPage: (page: number) => void;
+}) {
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  if (pages <= 1) return null;
+  return (
+    <nav className="v-pagination" aria-label="Pagination">
+      <button type="button" className="btn btn-ghost btn-sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</button>
+      <span aria-live="polite">Page {page} of {pages}</span>
+      <button type="button" className="btn btn-ghost btn-sm" disabled={page >= pages} onClick={() => onPage(page + 1)}>Next</button>
+    </nav>
   );
 }

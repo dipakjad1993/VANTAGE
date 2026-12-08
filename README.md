@@ -40,14 +40,21 @@ VANTAGE is a full-stack, entity-first off-page SEO and AI visibility platform. I
 - Replaced the single-scroll `ToolApp` monolith with a routed React SPA and persistent app shell.
 - Added dedicated surfaces for Overview, AI Visibility, Entity Graph, PR & Mentions, Risk & Compliance, Technical & GEO, Runs & Deltas, Module Explorer, Deliverables, Action Center, Report Builder, Integrations, Settings and Admin.
 - Added canonical routes plus a `/app/*` alias for deployments that mount the SPA under `/app`.
-- Added role views for Executive, SEO Lead, PR/Comms, Risk/Compliance and Workspace Admin.
-- Added shared UI primitives: KPI cards, score rings, data tables, status pills, empty/unavailable states, toasts, theme toggle and evidence drawer.
+- Added role views for Executive, SEO Lead, PR/Comms, Risk/Compliance and Workspace Admin, with an in-app role switcher that gates navigation.
+- Added a global command palette (`Ctrl/Cmd + K`) with keyboard navigation and a module/page jump list.
+- Added breadcrumb + context bar (active brand, freshness, live/fallback status) and an error boundary with route-level code splitting.
+- Added shared UI primitives: KPI cards, score rings, data tables, status pills, empty/unavailable states, toasts, theme toggle, tabs, pagination, modal, confirm dialog, tooltip, copy button, skeleton loaders, freshness/provenance chips and evidence drawer.
+- Added OS-following theme with explicit light/dark override, plus a workspace density toggle.
 
 ### Evidence-first reporting
 
 - Every module exposes status, confidence, provider, retrieval time, methodology, limitations, sources and raw evidence.
-- Added a reusable Evidence Drawer for module-level source inspection.
+- Added a uniform evidence contract (`stamp_evidence_contract`) so every section carries the same evidence object; `ok` is only claimed when a verified source is attached, and confidence collapses to `0` otherwise.
+- Added a reusable Evidence Drawer for module-level source inspection, with focus trap and focus restore.
+- Added freshness and provenance chips, a mention-vs-citation split, and an explicit divergence tile that shows `unavailable` instead of guessing.
+- Added a Risk & Compliance citation-integrity card (RAG hallucination / cache-poisoning exposure) and a Technical & GEO `llms.txt` verdict that states plainly that Google does not use `llms.txt`.
 - Dashboard KPIs now bind to real result fields, including `overall_score`, `entity_authority`, `unlinked_opportunities`, `toxic_backlinks`, `proxy_sov_free`, `modules_ok` and `modules_unavailable`.
+- Removed synthesized values: no `authors.length * 12` authority, no hardcoded counts, no fake success toasts, no parallel indexed arrays.
 
 ### Run history and deltas
 
@@ -70,6 +77,10 @@ VANTAGE is a full-stack, entity-first off-page SEO and AI visibility platform. I
 
 - Unified product identity under VANTAGE and version `2026.4.1`.
 - Added `/api/v1/meta` with name, version, section count, router count, search chain and product rule.
+- Added `/api/v1/admin/posture` returning auth/RBAC, CORS, vault and version posture as JSON.
+- Added an `auth_gate` middleware that enforces JWT on mutating `/api/v1/*` calls when `REQUIRE_AUTH=true` (admin role for admin/billing routes, else analyst); a no-op in local mode.
+- Analysis progress now carries `job_id`, `message`, computed `percent`, `total_modules` and `module_index`; extended modules are enriched with the same evidence contract and real ok/unavailable/error counts.
+- Composite scores are normalized to 0-100 with a `score_normalization_note`; percent units are applied only to `_pct`/`_percent` fields, and zero-source runs are capped at 0.5 confidence with an explicit limitation.
 - Added security headers: CSP, HSTS over HTTPS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` and `Cross-Origin-Opener-Policy`.
 - Legacy static fallback is gated behind `SERVE_LEGACY_STATIC` and disabled by default.
 
@@ -78,8 +89,9 @@ VANTAGE is a full-stack, entity-first off-page SEO and AI visibility platform. I
 - CI now runs both backend and frontend gates:
   - Version lock
   - Anti-fabrication static audit
+  - Enterprise UI integrity gate (claim/implementation drift + AA contrast)
   - Lean-import audit
-  - Python 3.11 compatibility gates
+  - Python 3.11 syntax and f-string compatibility gates
   - Backend tests
   - Frontend strict TypeScript check
   - Frontend production build
@@ -428,12 +440,12 @@ npx tsc -p tsconfig.json --noEmit
 npm run build
 ```
 
-Current local status: **27 passed, 1 skipped** with no warnings. The skipped test is the live-network suite, reserved for nightly runs.
+Current local status: **25 passed, 3 deselected** with no warnings. The deselected tests are the live-network suite, reserved for nightly runs.
 
 CI (`.github/workflows/ci.yml`) runs:
 
 - Backend import check
-- Anti-fabrication, lean-import and Python 3.11 gates
+- Anti-fabrication, enterprise UI integrity, lean-import and Python 3.11 gates
 - Version lock
 - Backend tests (`not live`)
 - Frontend `npm ci`
@@ -474,7 +486,7 @@ The following are runtime-generated and gitignored:
 ## Project Structure
 
 ```text
-Complete-OFF-Page-SEO/
+VANTAGE/
 ├── main.py                      FastAPI app, metadata, security headers, SPA serving
 ├── mcp_server.py                MCP server entry point
 ├── Dockerfile / render.yaml      Deployment
@@ -487,17 +499,18 @@ Complete-OFF-Page-SEO/
 │   └── services/                Search, governance, entity, verification, vault
 ├── frontend/
 │   ├── src/
-│   │   ├── App.tsx              Routed SPA + /app alias
-│   │   ├── components/          AppShell, UI primitives, theme toggle
-│   │   ├── config/app.ts        Product identity, nav and version
-│   │   ├── context/             Metadata, brands, selected brand, toasts
+│   │   ├── App.tsx              Routed SPA + /app alias + role guard
+│   │   ├── components/          AppShell, UI primitives, command palette, breadcrumbs, error boundary
+│   │   ├── config/app.ts        Product identity, nav, roles, settings keys and version
+│   │   ├── config/evidence.ts   Evidence/analysis result types and status helpers
+│   │   ├── context/             Metadata, brands, selection, toasts, theme, settings, role
 │   │   ├── lib/http.ts          API client and formatting helpers
 │   │   ├── pages/               Overview, AI Visibility, Entity, Risk, etc.
-│   │   └── services/api.ts      Analysis and intake API calls
+│   │   └── services/api.ts      Analysis and intake API calls (fetch-based)
 │   ├── package.json
 │   └── vite.config.ts
 ├── data/                        Runtime snapshots and vault (gitignored)
-├── scripts/                     Init, verification, CI gates
+├── scripts/                     Init, verification, CI gates (incl. ui_integrity_check.py)
 ├── tests/                       Backend, API and security tests
 └── .github/workflows/           CI + nightly live checks
 ```
@@ -508,12 +521,15 @@ Complete-OFF-Page-SEO/
 
 **Shipped in v2026.4.1**
 
-- Routed enterprise VANTAGE UI
+- Routed enterprise VANTAGE UI with command palette, breadcrumbs and role switcher
+- Uniform evidence contract, freshness/provenance chips and honest `unavailable` states
+- Citation-integrity (RAG) and `llms.txt` verdict surfaces
 - Real-data dashboards and evidence drawer
-- Role views
+- Role views and workspace settings
 - Persistent Action Center with tracker exports
-- Run history API
-- Security headers and frontend CI gates
+- Run history API, snapshot diff and progress contract (`job_id`/`percent`)
+- Admin posture endpoint and optional auth-gate middleware
+- Security headers and frontend/UI CI gates
 - Version-lock and test-suite hardening
 
 **Next**

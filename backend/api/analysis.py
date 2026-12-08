@@ -35,12 +35,58 @@ from backend.modules.base import run_module_guarded  # noqa: F401
 router = APIRouter()
 
 
+def stamp_evidence_contract(section: dict, key: str) -> dict:
+    """Attach one uniform evidence contract to every stored module section.
+
+    Nothing here invents a value: absent metrics stay None and unavailable
+    states stay unavailable. The contract only normalizes shape and provenance.
+    """
+    if not isinstance(section, dict):
+        return section
+    status = str(section.get("status") or section.get("data_status") or "unavailable").lower()
+    if status not in {"ok", "verified", "completed"}:
+        status = "unavailable" if status == "no_data" else ("error" if status in {"error", "failed"} else "unavailable")
+    section["status"] = status
+    section["data_status"] = status
+    sources = section.get("sources") or []
+    if not isinstance(sources, list):
+        sources = []
+    source_urls = [s.get("url") for s in sources if isinstance(s, dict) and isinstance(s.get("url"), str)]
+    source_urls += [s for s in sources if isinstance(s, str) and s.startswith("http")]
+    confidence = section.get("confidence")
+    if not isinstance(confidence, (int, float)) or isinstance(confidence, bool):
+        confidence = 0.0
+    if status != "ok":
+        confidence = 0.0
+    score = section.get("score")
+    section["score"] = score if isinstance(score, (int, float)) and not isinstance(score, bool) else None
+    limitations = section.get("limitations") or []
+    if not isinstance(limitations, list):
+        limitations = [str(limitations)]
+    section["evidence"] = {
+        "contract_version": "2026.4.2",
+        "key": key,
+        "status": status,
+        "verified": bool(status == "ok" and section.get("verified") and source_urls),
+        "value": section["score"],
+        "source_url": source_urls[0] if source_urls else None,
+        "source_domain": extract_domain(source_urls[0]) if source_urls else None,
+        "sources": sources,
+        "retrieved_at": section.get("retrieved_at") or None,
+        "method": section.get("method") or None,
+        "provider": section.get("provider") or None,
+        "confidence": round(float(confidence), 2),
+        "limitations": limitations,
+    }
+    return section
+
+
 class AnalysisRequest(BaseModel):
     brand_id: int
     analysis_type: str = "full"
 
 
-async def run_full_analysis(brand_id: int, db: Session):
+async def run_full_analysis(brand_id: int, db: Session, job_id: str | None = None):
     brand = db.query(Brand).filter(Brand.id == brand_id).first()
     if not brand:
         return {"error": "Brand not found"}
@@ -57,6 +103,7 @@ async def run_full_analysis(brand_id: int, db: Session):
         "completed_at": None,
         "sections": {},
         "status": "running",
+        "job_id": job_id,
     }
 
     async with httpx.AsyncClient(timeout=30, follow_redirects=True, verify=True) as client:
@@ -158,10 +205,12 @@ async def run_full_analysis(brand_id: int, db: Session):
                     r = await asyncio.wait_for(func(brand, domain, client, db), timeout=_timeout)
                     r["runtime_secs"] = round(_time.time() - _mstart, 1)
                     r.setdefault("provider", r.get("method") or "free-tier")
-                    breaker_record(key, True)
+                    _ok = str(r.get("status", "")).lower() in {"ok", "verified"}
+                    breaker_record(key, _ok)
                     return key, r
                 except asyncio.TimeoutError:
                     if _attempt == 0:
+                        breaker_record(key, False)
                         await asyncio.sleep(1)
                         continue
                     r = {"feature_name": key, "status": "unavailable", "data_status": "unavailable",
@@ -169,7 +218,8 @@ async def run_full_analysis(brand_id: int, db: Session):
                          "assessment": "no data",
                          "recommendation": f"{MODULE_LABELS.get(key, key)} exceeded {_timeout}s without returning live data. This is a real-time module; it reported no results rather than fabricating any.",
                          "detailed_analysis": f"No live data was produced within {_timeout}s for \"{MODULE_LABELS.get(key, key)}\". No numbers were fabricated — the module surfaced only what it could fetch in real time.",
-                         "runtime_secs": round(_time.time() - _mstart, 1)}
+                          "runtime_secs": round(_time.time() - _mstart, 1)}
+                    breaker_record(key, False)
                     return key, r
                 except Exception as e:
                     import traceback
@@ -192,7 +242,8 @@ async def run_full_analysis(brand_id: int, db: Session):
         _run_start = _time.time()
         done_count = 0
         total = len(features)
-        _update_progress(brand_id, status="running", total_modules=total, modules={})
+        _update_progress(brand_id, status="running", total_modules=total, modules={}, job_id=job_id,
+                         message="Collecting live evidence")
 
         BATCH_SIZE = 14
         for i in range(0, len(features), BATCH_SIZE):
@@ -262,13 +313,14 @@ async def run_full_analysis(brand_id: int, db: Session):
             url_proven = (brand_domain and brand_domain in low) or (_brand_tokens(brand_name) and any(t in low for t in _brand_tokens(brand_name)))
             if url_proven or _title_matches(u, brand_name, brand_category):
                 verified_srcs.append(u)
-        if len(verified_srcs) < 2 and section.get("status") != "unavailable":
+        if len(verified_srcs) < 2 and str(section.get("status", "")).lower() not in {"unavailable", "error"}:
             try:
                 fallback_queries = [f'"{brand_name}"', f'"{brand_name}" {brand_category}', f'site:{brand_domain}']
                 for q in fallback_queries[:1]:
                     res = await search_web(q, brand_name=brand_name, num=6)
                     if not is_verified(res):
                         continue
+                    section["source_fallback_method"] = f"search_web relevance-verified fallback via {getattr(res, 'provider', 'provider unknown')}"
                     for r in res.value:
                         u = normalize_search_url(r.get("url", ""))
                         if not u or u in src_seen or not u.startswith("http"):
@@ -292,10 +344,8 @@ async def run_full_analysis(brand_id: int, db: Session):
                           and k not in _SKIP_KEYS]
         for k, v in numeric_fields[:12]:
             label = k.replace("_", " ").title()
-            pct = isinstance(v, float) or ("rate" in k or "score" in k or "coverage" in k or "health" in k
-                                           or "entropy" in k or "share" in k or "similarity" in k or "sentiment" in k)
-            unit = "%" if pct and abs(v) <= 100 else ""
-            findings.append({"metric": label, "value": f"{round(v, 2)}{unit}"})
+            unit = "%" if (k.endswith("_pct") or k.endswith("_percent") or k.endswith("_percentage")) and abs(v) <= 100 else ""
+            findings.append({"metric": label, "value": f"{round(v, 2)}{unit}", "unit": unit or None})
         # Counted list signals (e.g. hooks, opportunities, references surfaced).
         for k, v in section.items():
             if len(findings) >= 12:
@@ -375,6 +425,9 @@ async def run_full_analysis(brand_id: int, db: Session):
             if any(p in str(section.get("method") or "") for p in ("serpapi", "ahrefs", "wikidata", "rdap")):
                 confidence += 0.05
             confidence = round(min(confidence, 0.95), 2)
+            if nsrc_c == 0:
+                confidence = min(confidence, 0.5)
+                limitations.append("No verifiable URL was attached to this module in this run — confidence capped at 0.5.")
         section["confidence"] = confidence
 
         # 3. Prioritized next steps (P1 = do first) + backward-compatible actions.
@@ -439,6 +492,9 @@ async def run_full_analysis(brand_id: int, db: Session):
             f"(4) Limitations — {lim_txt}"
         )
 
+    for _key, _section in list(results["sections"].items()):
+        stamp_evidence_contract(_section, _key)
+
     results["status"] = "completed"
     sections = results["sections"]
 
@@ -483,19 +539,30 @@ async def run_full_analysis(brand_id: int, db: Session):
         v = section.get(key)
         return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
-    score_parts = [v for v in [
-        _num(sections.get("llm_perception"), "citation_rate"),
-        _num(sections.get("unlinked_citations"), "conversion_rate"),
-        _num(sections.get("link_poisoning"), "health_score"),
-        _num(sections.get("consensus"), "avg_sentiment"),
-        _num(sections.get("aeo"), "aeo_score"),
-        _num(sections.get("revenue_sim"), "share_of_search_branded_query"),
-        _num(sections.get("anchor_entropy"), "normalized_entropy"),
-        _num(sections.get("kg_arbitrage"), "triple_coverage_pct"),
-        _num(sections.get("schema_auditor"), "schema_score"),
-        _num(sections.get("crawl_priority"), "crawl_priority_score"),
-    ] if v is not None]
+    _UNIT_SCALE_KEYS = {"citation_rate", "conversion_rate", "avg_sentiment",
+                        "share_of_search_branded_query", "normalized_entropy"}
+    _raw_parts = [
+        ("citation_rate", _num(sections.get("llm_perception"), "citation_rate")),
+        ("conversion_rate", _num(sections.get("unlinked_citations"), "conversion_rate")),
+        ("health_score", _num(sections.get("link_poisoning"), "health_score")),
+        ("avg_sentiment", _num(sections.get("consensus"), "avg_sentiment")),
+        ("aeo_score", _num(sections.get("aeo"), "aeo_score")),
+        ("share_of_search_branded_query", _num(sections.get("revenue_sim"), "share_of_search_branded_query")),
+        ("normalized_entropy", _num(sections.get("anchor_entropy"), "normalized_entropy")),
+        ("triple_coverage_pct", _num(sections.get("kg_arbitrage"), "triple_coverage_pct")),
+        ("schema_score", _num(sections.get("schema_auditor"), "schema_score")),
+        ("crawl_priority_score", _num(sections.get("crawl_priority"), "crawl_priority_score")),
+    ]
+    score_parts = []
+    for _name, _v in _raw_parts:
+        if _v is None:
+            continue
+        score_parts.append(_v * 100 if _name in _UNIT_SCALE_KEYS and abs(_v) <= 1.5 else _v)
     overall_score = round(sum(score_parts) / len(score_parts), 1) if score_parts else None
+    _score_normalization = (
+        "All composite inputs are normalized to 0-100 before averaging. "
+        "0-1 signals (rates, sentiment, entropy, share) are multiplied by 100; raw fields remain unmodified."
+    )
 
     def _val(key, metric, default=None):
         s = sections.get(key, {})
@@ -567,6 +634,7 @@ async def run_full_analysis(brand_id: int, db: Session):
             f"Average of {len(score_parts)}/10 fixed score metrics actually measured. "
             f"Unmeasured metrics contribute nothing (never zero-filled or fabricated)."
         ),
+        "score_normalization_note": _score_normalization,
         "total_mentions": _val("unlinked_citations", "total_mentions_found"),
         "unlinked_opportunities": _val("unlinked_citations", "unlinked_count"),
         "backlink_health": _val("link_poisoning", "health_score"),
@@ -628,16 +696,32 @@ async def run_full_analysis(brand_id: int, db: Session):
             try:
                 _mod = await asyncio.wait_for(_fn(brand_id, _bcfg2 or {}), timeout=75)
                 _k = _mod.get("key", _fn.__name__)
+                if not isinstance(_mod, dict):
+                    continue
+                _mod.setdefault("feature_name", _k)
+                _mod.setdefault("retrieved_at", _now_utc())
+                _mod.setdefault("method", "extended module live probe")
+                _mod.setdefault("sources", [])
+                _mod.setdefault("findings", [])
+                _mod.setdefault("limitations", [])
+                _mod.setdefault("confidence", 0.5 if str(_mod.get("status", "")).lower() == "ok" else 0.0)
+                _mod.setdefault("executive_takeaway", str(_mod.get("assessment") or _mod.get("recommendation") or "Extended module measured live; open evidence for raw payload."))
+                _mod.setdefault("methodology", "Extended module: live probe executed after the core 35 modules. Confidence is coverage-based; limitations list missing sources.")
+                _score = _mod.get("score")
+                _mod["score"] = _score if isinstance(_score, (int, float)) and not isinstance(_score, bool) else None
+                stamp_evidence_contract(_mod, _k)
                 # store under sections so Appendix A + progress stay uniform
                 results["sections"][_k] = _mod
                 if _k == "proxy_sov" and _mod.get("status") == "ok":
                     results["summary"]["proxy_sov_free"] = _mod.get("metrics")
             except Exception:
                 continue
-        _n_ok2 = len([s for s in sections.values() if isinstance(s, dict) and s.get("status") == "ok"])
-        results["summary"]["features_analyzed"] = len(results["sections"])
-        results["summary"]["modules_ok"] = _n_ok2
-        results["summary"]["extended_modules"] = 7
+        _all_sections = results["sections"]
+        results["summary"]["features_analyzed"] = len(_all_sections)
+        results["summary"]["modules_ok"] = len([s for s in _all_sections.values() if isinstance(s, dict) and s.get("status") == "ok"])
+        results["summary"]["modules_unavailable"] = len([s for s in _all_sections.values() if isinstance(s, dict) and s.get("status") == "unavailable"])
+        results["summary"]["modules_error"] = len([s for s in _all_sections.values() if isinstance(s, dict) and s.get("status") == "error"])
+        results["summary"]["extended_modules"] = len(_EXT)
     except Exception:
         pass
 
@@ -727,7 +811,7 @@ async def _run_job(job_id: str, brand_id: int):
                      "started_at": _now_utc(), "error": None}
     db = SessionLocal()
     try:
-        results = await run_full_analysis(brand_id, db)
+        results = await run_full_analysis(brand_id, db, job_id=job_id)
         _jobs[job_id].update({"status": "completed", "completed_at": _now_utc(),
                               "overall_score": (results.get("summary") or {}).get("overall_score")})
     except Exception as e:  # noqa: BLE001
@@ -750,7 +834,7 @@ async def run_analysis_async(req: AnalysisRequest, db: Session = Depends(get_db)
         raise HTTPException(status_code=404, detail="Brand not found")
     job_id = _job_id_for(req.brand_id)
     _update_progress(req.brand_id, status="queued", current_module="queued",
-                     current_module_label="Queued — background worker starting")
+                     current_module_label="Queued — background worker starting", job_id=job_id)
     asyncio.create_task(_run_job(job_id, req.brand_id))
     return {"job_id": job_id, "brand_id": req.brand_id, "status": "queued",
             "poll": f"/api/v1/analysis/progress/{req.brand_id}", "job": f"/api/v1/analysis/job/{job_id}"}

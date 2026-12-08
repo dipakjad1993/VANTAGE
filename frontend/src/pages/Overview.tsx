@@ -3,11 +3,14 @@ import { Link } from 'react-router-dom';
 import {
   Activity, ArrowRight, Brain, Database, Gauge, Link2, ShieldAlert, Sparkles, TrendingUp,
 } from 'lucide-react';
+import { APP, ENGINES, PROVENANCE_COPY } from '../config/app';
+import { freshnessLabel, type AnalysisResult, type ModuleSection, sourceUrls } from '../config/evidence';
 import { useApp } from '../context/AppContext';
+import { useSettings } from '../context/SettingsContext';
 import { safeGet, formatNumber } from '../lib/http';
 import {
-  Badge, Card, CardHeader, DataState, EmptyState, KpiCard, LoadingBlock, PageHeader,
-  ScoreRing, SectionTitle, SourceList, StatusPill,
+  Badge, Card, CardHeader, DataState, EmptyState, FreshnessChip, KpiCard,
+  PageHeader, ScoreRing, SectionTitle, Skeleton, SourceList, Tabs, Tooltip,
 } from '../components/ui';
 
 function verdict(score: number | null): string {
@@ -18,19 +21,32 @@ function verdict(score: number | null): string {
   return 'Weak. Significant gaps across mentions, backlinks and structured entity signals need urgent attention.';
 }
 
+interface PriorityRow {
+  key: string;
+  text: string;
+  value: number | null;
+  valueLabel: string;
+}
+
 export default function Overview() {
   const { selectedBrand, selectedBrandId } = useApp();
-  const [result, setResult] = useState<any>(null);
+  const { settings } = useSettings();
+  const [result, setResult] = useState<AnalysisResult | null>(null);
   const [diff, setDiff] = useState<any>(null);
   const [providers, setProviders] = useState<any>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [engine, setEngine] = useState<string>(settings.defaultEngine);
+
+  useEffect(() => { setEngine(settings.defaultEngine); }, [settings.defaultEngine]);
 
   useEffect(() => {
     if (!selectedBrandId) return;
     let live = true;
     setLoading(true);
+    setError(null);
     Promise.all([
-      safeGet<any>(`/analysis/results/${selectedBrandId}`),
+      safeGet<AnalysisResult>(`/analysis/results/${selectedBrandId}`),
       safeGet<any>(`/multi-brand/diff?brand_id=${selectedBrandId}`),
       safeGet<any>('/provider-status'),
     ]).then(([r, d, p]) => {
@@ -38,38 +54,73 @@ export default function Overview() {
       setResult(r && r.status !== 'no_results' ? r : null);
       setDiff(d);
       setProviders(p);
+      setError(p === null && r === null ? 'Analysis, diff and provider endpoints did not respond.' : null);
       setLoading(false);
     });
     return () => { live = false; };
   }, [selectedBrandId]);
 
   const summary = result?.summary ?? {};
-  const sections = result?.sections ?? {};
+  const sections = (result?.sections ?? {}) as Record<string, ModuleSection>;
   const overall = typeof summary.overall_score === 'number' ? summary.overall_score : null;
+  const completed = result?.completed_at || result?.started_at || null;
+  const freshness = freshnessLabel(completed);
+  const sectionCount = Object.keys(sections).length || APP.sections;
 
-  const { wins, risks, sources } = useMemo(() => {
-    const rows = Object.entries(sections as Record<string, any>);
-    const winRows: Array<{ key: string; score: number; text: string }> = [];
-    const riskRows: Array<{ key: string; score: number; text: string }> = [];
+  const { wins, risks, sources, verifiedCount, unavailableCount, scoredCount } = useMemo(() => {
+    const winRows: PriorityRow[] = [];
+    const riskRows: PriorityRow[] = [];
     const src: string[] = [];
-    for (const [key, meta] of rows) {
-      if (!meta || typeof meta !== 'object') continue;
-      const score = typeof meta.score === 'number' ? meta.score : null;
-      const text = String(meta.executive_takeaway || meta.recommendation || meta.assessment || '');
-      if (score !== null) {
-        if (score >= 70) winRows.push({ key, score, text });
-        if (score < 45) riskRows.push({ key, score, text });
-      }
-      if (Array.isArray(meta.sources)) {
-        meta.sources.forEach((s: any) => {
-          const u = typeof s === 'string' ? s : s?.url;
-          if (typeof u === 'string' && u.startsWith('http')) src.push(u);
-        });
+    let ok = 0;
+    let unavailable = 0;
+    let scored = 0;
+
+    for (const [key, section] of Object.entries(sections)) {
+      if (!section || typeof section !== 'object') continue;
+      const status = String(section.status || '').toLowerCase();
+      if (status === 'ok' || status === 'verified') ok += 1;
+      else if (status === 'unavailable' || status === 'error') unavailable += 1;
+
+      const score = typeof section.score === 'number' ? section.score : null;
+      if (score !== null) scored += 1;
+      const text = String(section.executive_takeaway || section.recommendation || section.assessment || '');
+      const row: PriorityRow = {
+        key,
+        text: text || 'Open evidence to inspect the measured signals.',
+        value: score,
+        valueLabel: score !== null ? String(Math.round(score)) : 'unscored',
+      };
+      if (score !== null && score >= 70) winRows.push(row);
+      if ((score !== null && score < 45) || status === 'error') riskRows.push(row);
+      for (const url of sourceUrls(section)) src.push(url);
+    }
+
+    if (scored === 0) {
+      for (const [key, section] of Object.entries(sections)) {
+        const status = String(section.status || '').toLowerCase();
+        if (status !== 'ok') continue;
+        const confidence = typeof section.confidence === 'number' ? section.confidence : null;
+        const row: PriorityRow = {
+          key,
+          text: String(section.executive_takeaway || section.recommendation || section.assessment || 'Verified signal with evidence attached.'),
+          value: confidence,
+          valueLabel: confidence !== null ? `${Math.round(confidence * 100)}% conf.` : 'verified',
+        };
+        if (confidence !== null && confidence >= 0.75) winRows.push(row);
+        else riskRows.push(row);
       }
     }
-    winRows.sort((a, b) => b.score - a.score);
-    riskRows.sort((a, b) => a.score - b.score);
-    return { wins: winRows.slice(0, 4), risks: riskRows.slice(0, 4), sources: src };
+
+    winRows.sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
+    riskRows.sort((a, b) => (a.value ?? 1) - (b.value ?? 1));
+    return {
+      wins: winRows.slice(0, 4),
+      risks: riskRows.slice(0, 4),
+      sources: Array.from(new Set(src)),
+      verifiedCount: ok,
+      unavailableCount: unavailable,
+      scoredCount: scored,
+    };
   }, [sections]);
 
   if (!selectedBrand) {
@@ -96,17 +147,29 @@ export default function Overview() {
       <PageHeader
         eyebrow="Executive overview"
         title={<>{selectedBrand.name} <span className="gradient-text">authority snapshot</span></>}
-        subtitle={<>{selectedBrand.domain} &bull; {sources.length > 0 ? `${sources.length} live sources surfaced` : 'live-source run'} &bull; {String(summary.features_analyzed ?? 35)} modules analyzed</>}
+        subtitle={
+          <>
+            {selectedBrand.domain} &bull; {sectionCount} sections &bull; {sources.length} live sources
+            <FreshnessChip retrievedAt={completed} thresholdDays={settings.freshnessDays} />
+          </>
+        }
         actions={<Link to="/run" className="btn btn-primary"><Sparkles size={15} /> New analysis</Link>}
       />
 
-      {loading && <LoadingBlock label="Loading latest run\u2026" />}
+      {loading && (
+        <>
+          <Skeleton width="100%" height={148} />
+          <div className="page-fallback-grid"><Skeleton count={4} height={104} /></div>
+        </>
+      )}
 
-      {!loading && !result && (
+      {error && <DataState status="error" title="Live endpoints did not respond" message={error} requires="Backend API reachable" />}
+
+      {!loading && !result && !error && (
         <Card>
           <EmptyState
             title="No analysis yet for this brand"
-            message="Run the 42-section engine once. VANTAGE will then show score, deltas, AI visibility, priority risks and next actions."
+            message={`Run the ${APP.sections}-section engine once. VANTAGE will then show score, deltas, AI visibility, priority risks and next actions.`}
             action={<Link to="/run" className="btn btn-primary">Run full analysis</Link>}
           />
         </Card>
@@ -114,6 +177,21 @@ export default function Overview() {
 
       {result && (
         <>
+          <Tabs
+            value={engine}
+            onChange={setEngine}
+            items={ENGINES.map((item) => ({ key: item.key, label: item.label }))}
+          />
+          {engine !== 'all' && (
+            <DataState
+              status="unavailable"
+              title={`${ENGINES.find((item) => item.key === engine)?.label} view needs per-engine evidence`}
+              message={ENGINES.find((item) => item.key === engine)?.note || 'Per-engine metrics are collected by the AIO tracker.'}
+              requires="Per-engine snapshot stored by the AIO tracker"
+              action={<Link to="/ai-visibility" className="btn btn-ghost">Open AI Visibility</Link>}
+            />
+          )}
+
           <section className="overview-hero">
             <Card className="overview-score-card">
               <div className="overview-score-body">
@@ -126,27 +204,23 @@ export default function Overview() {
                     {typeof summary.entity_authority === 'number' && (
                       <Badge tone="info">Entity Authority {formatNumber(summary.entity_authority)}</Badge>
                     )}
-                    <Badge tone="good">{summary.modules_ok ?? summary.features_analyzed ?? 35} verified</Badge>
-                    {Number(summary.modules_unavailable) > 0 && (
-                      <Badge tone="warn">{summary.modules_unavailable} no-data modules</Badge>
-                    )}
+                    <Badge tone="good">{verifiedCount} verified</Badge>
+                    {unavailableCount > 0 && <Badge tone="warn">{unavailableCount} no-data</Badge>}
+                    <Badge tone="neutral">{scoredCount}/{sectionCount} scored</Badge>
                   </div>
+                  <p className="v-muted" style={{ marginTop: 8, fontSize: '0.72rem' }}>
+                    {freshness.stale ? 'This snapshot is stale. Re-run to refresh.' : `Verified ${freshness.label}.`}
+                  </p>
                 </div>
               </div>
             </Card>
 
             <div className="overview-kpis">
+              <KpiCard label="Entity authority" value={formatNumber(summary.entity_authority)} sub="Knowledge graph + consensus" icon={Database} tone="indigo" />
               <KpiCard
-                label="Entity authority"
-                value={formatNumber(summary.entity_authority)}
-                sub="Knowledge graph + consensus"
-                icon={Database}
-                tone="indigo"
-              />
-              <KpiCard
-                label="AI citation proxy"
-                value={summary.llm_citation_rate != null ? `${formatNumber(summary.llm_citation_rate)}%` : summary.proxy_sov_free?.proxy_sov != null ? `${formatNumber(Number(summary.proxy_sov_free.proxy_sov) * 100)}%` : '\u2014'}
-                sub={summary.llm_citation_rate != null ? 'Cited vs mentioned' : summary.proxy_sov_free?.proxy_sov != null ? 'Live SERP proxy SoV (not keyed LLM)' : 'Connect LLM or run AIO tracker'}
+                label="Citation rate"
+                value={summary.llm_citation_rate != null ? `${formatNumber(summary.llm_citation_rate)}%` : '\u2014'}
+                sub="Citations, not mentions — different signals"
                 icon={Sparkles}
                 tone="violet"
               />
@@ -169,14 +243,56 @@ export default function Overview() {
 
           <div className="overview-grid">
             <Card>
+              <CardHeader title="Mentions vs citations" subtitle="Two different forms of visibility" icon={Sparkles} />
+              <p className="v-muted">
+                An AI answer can mention a brand without citing its website. In 2026 published research, the overlap can be as low as
+                30% on Gemini. Track the two separately.
+              </p>
+              <div className="delta-list">
+                <div className="delta-row">
+                  <span>Cited as source</span>
+                  <span>{summary.llm_citation_rate != null ? `${formatNumber(summary.llm_citation_rate)}%` : '\u2014'}</span>
+                  <Badge tone={summary.llm_citation_rate != null ? 'good' : 'warn'}>{summary.llm_citation_rate != null ? 'Live run' : 'No data'}</Badge>
+                </div>
+                <div className="delta-row">
+                  <span>Mentioned in answer</span>
+                  <span>{formatNumber((sections.llm_perception as any)?.mention_rate ?? (sections.llm_perception as any)?.metrics?.mention_rate)}</span>
+                  <Badge tone="info">AIO tracker</Badge>
+                </div>
+              </div>
+              {summary.proxy_sov_free?.proxy_sov != null && (
+                <p className="v-muted" style={{ fontSize: '0.72rem' }}>
+                  Proxy SoV {formatNumber(Number(summary.proxy_sov_free.proxy_sov) * 100)}% — live SERP proxy, not keyed LLM data.
+                </p>
+              )}
+            </Card>
+
+            <Card>
+              <CardHeader title="Engine divergence" subtitle="Engines rarely agree on sources" icon={Activity} />
+              {typeof (summary as any).engine_divergence === 'number' ? (
+                <p>{formatNumber((summary as any).engine_divergence)}</p>
+              ) : (
+                <DataState
+                  status="unavailable"
+                  title="Per-engine divergence not measured"
+                  message="Published 2026 studies put cross-engine source overlap at 3–17%. VANTAGE will show your own divergence once per-engine snapshots are stored."
+                  requires="AIO tracker per-engine snapshots"
+                  action={<Link to="/integrations" className="btn btn-ghost">Provider status</Link>}
+                />
+              )}
+            </Card>
+          </div>
+
+          <div className="overview-grid">
+            <Card>
               <CardHeader title="What changed" subtitle={diff?.previous_snapshot ? `Vs snapshot ${String(diff.previous_snapshot).slice(0, 19).replace('T', ' ')}` : 'Deltas appear from the second run onward'} icon={Activity} />
               {diff?.score_deltas && Object.keys(diff.score_deltas).length > 0 ? (
                 <div className="delta-list">
-                  {Object.entries(diff.score_deltas as Record<string, any>).map(([key, v]) => (
+                  {Object.entries(diff.score_deltas as Record<string, any>).map(([key, value]) => (
                     <div key={key} className="delta-row">
                       <span>{key.replace(/_/g, ' ')}</span>
-                      <span className="v-muted">{formatNumber(v.before)} &rarr; {formatNumber(v.after)}</span>
-                      <Badge tone={Number(v.delta) >= 0 ? 'good' : 'bad'}>{Number(v.delta) > 0 ? '+' : ''}{formatNumber(v.delta)}</Badge>
+                      <span className="v-muted">{formatNumber(value.before)} &rarr; {formatNumber(value.after)}</span>
+                      <Badge tone={Number(value.delta) >= 0 ? 'good' : 'bad'}>{Number(value.delta) > 0 ? '+' : ''}{formatNumber(value.delta)}</Badge>
                     </div>
                   ))}
                 </div>
@@ -187,47 +303,59 @@ export default function Overview() {
 
             <Card>
               <CardHeader title="Provider chain" subtitle="Where this run's data came from" icon={Gauge} />
-              <p className="v-muted" style={{ fontSize: '0.8rem' }}>{providers?.configured?.length ? `Configured: ${providers.configured.join(', ')}` : 'Free-tier chain active (no provider keys configured).'}</p>
-              <div className="provider-list">
-                {Object.entries((providers?.providers ?? {}) as Record<string, any>).slice(0, 6).map(([name, p]) => (
-                  <div key={name} className="provider-row">
-                    <span>{name}</span>
-                    <StatusPill status={p?.status || (p?.configured ? 'ok' : 'unavailable')} />
+              {providers ? (
+                <>
+                  <p className="v-muted" style={{ fontSize: '0.8rem' }}>
+                    {providers.configured?.length ? `Configured: ${providers.configured.join(', ')}` : 'Free-tier chain active (no provider keys configured).'}
+                  </p>
+                  <div className="provider-list">
+                    {Object.entries((providers.providers ?? {}) as Record<string, any>).slice(0, 6).map(([name, provider]) => (
+                      <div key={name} className="provider-row">
+                        <span>{name}</span>
+                        <Badge tone={provider?.status === 'ok' ? 'good' : 'warn'}>{provider?.status || 'unavailable'}</Badge>
+                      </div>
+                    ))}
                   </div>
-                ))}
-                {!providers && <p className="v-muted">Provider status unavailable.</p>}
-              </div>
+                </>
+              ) : <DataState status="unavailable" title="Provider status unavailable" requires="GET /api/v1/provider-status" />}
             </Card>
           </div>
 
           <div className="overview-grid">
             <Card>
-              <CardHeader title="Priority wins" subtitle="Strongest measured signals" icon={TrendingUp} />
-              {wins.length === 0 && <p className="v-muted">No high-scoring modules in this run yet.</p>}
+              <CardHeader
+                title="Priority wins"
+                subtitle={scoredCount === 0 ? 'Highest-confidence verified signals' : 'Strongest measured signals'}
+                icon={TrendingUp}
+              />
+              {scoredCount === 0 && (
+                <p className="v-muted">Not enough scored signals yet — scored modules unlock on the next full run. These are high-confidence verified signals.</p>
+              )}
+              {wins.length === 0 && <p className="v-muted">No high-confidence signals in this run.</p>}
               <div className="priority-list">
-                {wins.map((w) => (
-                  <Link key={w.key} to={`/modules?q=${encodeURIComponent(w.key)}`} className="priority-row">
+                {wins.map((win) => (
+                  <Link key={win.key} to={`/modules/${win.key}`} className="priority-row">
                     <div>
-                      <strong>{w.key.replace(/_/g, ' ')}</strong>
-                      <p>{w.text || 'Measured signal above threshold.'}</p>
+                      <strong>{win.key.replace(/_/g, ' ')}</strong>
+                      <p>{win.text}</p>
                     </div>
-                    <Badge tone="good">{formatNumber(w.score)}</Badge>
+                    <Badge tone="good">{win.valueLabel}</Badge>
                   </Link>
                 ))}
               </div>
             </Card>
 
             <Card>
-              <CardHeader title="Priority risks" subtitle="Lowest scoring signals and blockers" icon={ShieldAlert} />
+              <CardHeader title="Priority risks" subtitle="Low-scoring signals and blockers" icon={ShieldAlert} />
               {risks.length === 0 && <p className="v-muted">No low-score modules in this run.</p>}
               <div className="priority-list">
-                {risks.map((r) => (
-                  <Link key={r.key} to={`/modules?q=${encodeURIComponent(r.key)}`} className="priority-row">
+                {risks.map((risk) => (
+                  <Link key={risk.key} to={`/modules/${risk.key}`} className="priority-row">
                     <div>
-                      <strong>{r.key.replace(/_/g, ' ')}</strong>
-                      <p>{r.text || 'Needs review and remediation.'}</p>
+                      <strong>{risk.key.replace(/_/g, ' ')}</strong>
+                      <p>{risk.text}</p>
                     </div>
-                    <Badge tone="bad">{formatNumber(r.score)}</Badge>
+                    <Badge tone="bad">{risk.valueLabel}</Badge>
                   </Link>
                 ))}
               </div>
@@ -251,17 +379,14 @@ export default function Overview() {
 
           {sources.length > 0 && (
             <Card>
-              <SectionTitle hint={`${sources.length} sources`}>Verified source library</SectionTitle>
+              <SectionTitle hint={`${sources.length} unique sources`}>Verified source library</SectionTitle>
               <SourceList sources={sources} />
             </Card>
           )}
 
-          <DataState
-            status="info"
-            title="Provenance policy"
-            message="Every number above traces back to a live source or an explicit unavailable state. VANTAGE never fabricates metrics. Open Module Explorer to inspect evidence, confidence and limitations per module."
-            action={<Link to="/modules" className="btn btn-ghost">Inspect modules</Link>}
-          />
+          <Tooltip text="Every value above binds to a run field or an explicit unavailable state.">
+            <DataState status="info" title="Provenance policy" message={PROVENANCE_COPY} action={<Link to="/modules" className="btn btn-ghost">Inspect modules</Link>} />
+          </Tooltip>
         </>
       )}
     </>

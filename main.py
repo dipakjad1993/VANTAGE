@@ -1,6 +1,6 @@
 from fastapi import FastAPI, HTTPException, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, FileResponse, Response
+from fastapi.responses import HTMLResponse, FileResponse, Response, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 from datetime import datetime
@@ -11,7 +11,9 @@ import uvicorn
 from contextlib import asynccontextmanager
 from backend.core.database import engine, get_db, Base, init_db
 from backend.models.models import Brand
-from config.settings import settings
+from config.settings import (
+    settings, CORE_MODULES, EXTENDED_MODULES, ENTERPRISE_SECTIONS, ROUTER_COUNT,
+)
 from backend.api import (
     brands, features, campaigns, alerts, dashboard,
     knowledge_graph, rag_monitor, vector_engine, pr_engine,
@@ -78,6 +80,32 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def auth_gate(request: Request, call_next):
+    """Enforce JWT on mutating API calls when REQUIRE_AUTH=true.
+
+    Read-only endpoints stay open so public health/status checks keep working.
+    Admin and billing writes require the admin role; other writes require analyst.
+    """
+    from backend.api.auth import auth_required, require_role, verify_token
+
+    if not auth_required() or request.method in {"GET", "HEAD", "OPTIONS"}:
+        return await call_next(request)
+    path = request.url.path
+    if not path.startswith("/api/v1/"):
+        return await call_next(request)
+    authorization = request.headers.get("authorization", "")
+    token = authorization[7:].strip() if authorization.lower().startswith("bearer ") else ""
+    payload = verify_token(token) if token else None
+    if not payload:
+        return JSONResponse(status_code=401, content={"detail": "Bearer JWT required"})
+    needed = "admin" if (path.startswith("/api/v1/admin/") or path.startswith("/api/v1/billing/")) else "analyst"
+    if not require_role(payload, needed):
+        return JSONResponse(status_code=403, content={"detail": f"Role '{needed}' or higher required"})
+    request.state.claims = payload
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -176,10 +204,10 @@ def _product_meta() -> dict:
         "name": settings.APP_NAME,
         "version": settings.APP_VERSION,
         "status": "operational",
-        "features_count": 35,
-        "extended_count": 7,
-        "enterprise_sections": 42,
-        "routers": 50,
+        "features_count": CORE_MODULES,
+        "extended_count": EXTENDED_MODULES,
+        "enterprise_sections": ENTERPRISE_SECTIONS,
+        "routers": ROUTER_COUNT,
         "p0_2026": ["aio-tracker", "zero-click", "transcripts", "llms-audit", "sentiment", "source-influence", "cwv", "link-intersect", "reviews-local", "scheduled-reports", "geo-lift"],
         "search_chain": "SerpAPI -> 7d-cache -> Brave -> Bing Web -> Bing RSS -> ddgs (DDG HTML leg removed v2026.2)",
         "rule": "Real data only. Missing signals return unavailable; metrics are never fabricated.",
@@ -213,6 +241,20 @@ async def provider_status_alias():
                 "retrieved_at": datetime.utcnow().isoformat()}
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=str(e)[:300])
+
+
+@app.get("/api/v1/admin/posture", include_in_schema=False)
+async def admin_posture():
+    """Real deployment posture. Booleans only — no secrets, no assumptions."""
+    from backend.api.auth import auth_required
+    return {
+        "auth_required": bool(auth_required()),
+        "secret_is_default": not settings.is_production_secret,
+        "cors_origins": settings.cors_origins,
+        "credential_vault_configured": bool(settings.CREDENTIALS_FERNET_KEY),
+        "product_version": settings.APP_VERSION,
+        "retrieved_at": datetime.utcnow().isoformat(),
+    }
 
 
 @app.get("/", response_class=None)

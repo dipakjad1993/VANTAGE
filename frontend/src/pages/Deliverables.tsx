@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+﻿import React, { useEffect, useMemo, useState } from 'react';
+import { APP } from '../config/app';
 import {
   BarChart3, Brain, Network, PenTool, Link2, Mic, Server, ShieldAlert,
   ShieldCheck, Fingerprint, Bug, Database, Globe, FileCode2, Handshake, Gauge, Hash,
@@ -175,19 +176,12 @@ function ExportButtons({ brandId, brandName }: { brandId?: number | null; brandN
       const res = await fetch(`/api/v1/analysis/export/${brandId}?format=${format}`);
       if (!res.ok) throw new Error(`${format.toUpperCase()} export failed (${res.status})`);
       const blob = await res.blob();
-      const ct = res.headers.get('content-type') || '';
-      // provider attribution badge: show which search provider served the export data
-      const providerHint = res.headers.get('x-provider-chain') || ct.includes('csv') ? 'CSV includes confidence+evidence+provider per row' : '';
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = `brand-${brandId}-deliverables.${format}`;
       document.body.appendChild(a);
       a.click();
       setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
-      if (providerHint && format === 'csv') {
-        // surface provider row hint in console for debugging
-        console.debug('[export]', providerHint);
-      }
     } catch (e) {
       setErr((e as Error).message || 'Download failed.');
     } finally {
@@ -236,7 +230,7 @@ function ZeroClickPanel({ brandId }: { brandId?: number | null }) {
       </p>
       <p className="deliverable-note" style={{ margin: 0 }}>
         AI referrals: {zc.ai_referrals?.status === 'unavailable' ? zc.ai_referrals.reason : 'segmented (chatgpt.com / perplexity.ai / claude.ai).'}
-        {' '}Money: {zc.money?.note ?? 'connect GSC+GA4 for $$$ saved/lost.'}
+        {' '}Money: {zc.money?.note ?? 'attribution unavailable — connect GSC and GA4 to measure referral value.'}
       </p>
     </div>
   );
@@ -327,7 +321,7 @@ export default function Deliverables({ summary, sections, brandId, brandName, br
       try { return new URL(b.url).pathname || '/'; } catch { return ''; }
     }).filter(Boolean))].slice(0, 20)
     : [];
-  const workerScript = `addEventListener('fetch', (e) => {\n  const u = new URL(e.request.url);\n  const map = {\n${brokenPaths.length > 0 ? brokenPaths.map((p) => `    '${p}': '/',  // TODO: point at the semantically closest live URL`).join('\n') : "    // no broken outbound links found in this run"}\n  };\n  const t = map[u.pathname];\n  if (t) return e.respondWith(Response.redirect(new URL(t, u.origin).toString(), 301));\n  return e.respondWith(fetch(e.request));\n});`;
+  const workerScript = `addEventListener('fetch', (e) => {\n  const u = new URL(e.request.url);\n  const map = {\n${brokenPaths.length > 0 ? brokenPaths.map((p) => `    '${p}': '/',  // Review manually: no verified live destination was found`).join('\n') : "    // no broken outbound links found in this run"}\n  };\n  const t = map[u.pathname];\n  if (t) return e.respondWith(Response.redirect(new URL(t, u.origin).toString(), 301));\n  return e.respondWith(fetch(e.request));\n});`;
 
   const manifest = {
     '@context': 'https://schema.org',
@@ -346,7 +340,7 @@ export default function Deliverables({ summary, sections, brandId, brandName, br
       else if (s?.status === 'unavailable') un++;
       else if (s?.status === 'error') er++;
     }
-    return { ok, un, er, total: allKeys.length || 35 };
+    return { ok, un, er, total: allKeys.length || APP.sections };
   }, [sections, allKeys]);
 
   const signalBars = useMemo(() => {
@@ -395,7 +389,7 @@ export default function Deliverables({ summary, sections, brandId, brandName, br
             </h2>
             <p className="section-sub">
               {brandName ? <strong>{brandName}</strong> : 'Brand'}{brandDomain ? ` · ${brandDomain}` : ''} · every figure below is copied from live module measurements on this page.
-              The PDF is generated server-side from the same data — fully formatted with charts, tables and the complete 35-module appendix.
+              The PDF is generated server-side from the same data — fully formatted with charts, tables and the complete {APP.sections}-module appendix.
             </p>
           </div>
           <PdfButton brandId={brandId} brandName={brandName} />
@@ -447,7 +441,7 @@ export default function Deliverables({ summary, sections, brandId, brandName, br
 
       {/* Output 1 — C-Suite Executive Dashboard */}
       <div className="deliverable-group">
-        <h2 className="deliverable-group-title">Output 1 · The C-Suite Executive Dashboard <span>"The Boardroom View" — zero jargon, business impact only</span></h2>
+        <h2 className="deliverable-group-title">Output 1 · The C-Suite Executive Dashboard <span>"The Boardroom View" — one verdict, verified evidence only</span></h2>
         <div className="deliverable-grid3">
           <Block title="Share of Search (SoS) Revenue Attributor" icon={BarChart3}>
             {isUnavail(sim) ? <Empty label="SoS revenue attributor" requires={sim.requires} /> : (
@@ -618,7 +612,7 @@ export default function Deliverables({ summary, sections, brandId, brandName, br
                 {Array.isArray(neg.negative_mentions) && neg.negative_mentions.slice(0, 4).map((m: any, i: number) => (
                   <p key={i} className="deliverable-linkline">{m.url ? linkify(String(m.url)) : String(m.title || '')}</p>
                 ))}
-                <pre className="deliverable-code">{`# Deploy at edge on scraped/param URLs\nX-Robots-Tag: noindex, nofollow\nLink: <https://${brandDomain || 'brand.com'}/>; rel="canonical"`}</pre>
+                <pre className="deliverable-code">{`# Deploy at edge on scraped/param URLs\nX-Robots-Tag: noindex, nofollow\nLink: <https://${brandDomain || 'your-domain.example'}/>; rel="canonical"`}</pre>
                 <Conf value={neg.confidence} limitations={neg.limitations} />
               </>
             )}
@@ -637,7 +631,7 @@ export default function Deliverables({ summary, sections, brandId, brandName, br
                   </div>
                 ))}
                 <p className="deliverable-note">Attribution markdown for PR bodies:</p>
-                <pre className="deliverable-code">{`[${brandName || 'Brand'}](https://${brandDomain || 'brand.com'})`}</pre>
+                <pre className="deliverable-code">{`[${brandName || 'Brand'}](https://${brandDomain || 'your-domain.example'})`}</pre>
                 <Conf value={gh.confidence} limitations={gh.limitations} />
               </>
             )}
@@ -647,7 +641,7 @@ export default function Deliverables({ summary, sections, brandId, brandName, br
 
       {/* Output 4 — Algorithmic Defense & Compliance Risk Register */}
       <div className="deliverable-group">
-        <h2 className="deliverable-group-title">Output 4 · Algorithmic Defense &amp; Compliance Risk Register <span>keeps legal + SpamBrain happy</span></h2>
+        <h2 className="deliverable-group-title">Output 4 · Algorithmic Defense &amp; Compliance Risk Register <span>disclosure, link-risk and citation-integrity review</span></h2>
         <div className="deliverable-grid3">
           <Block title="Neural Anchor Entropy Radar" icon={Hash}>
             {isUnavail(anchor) ? <Empty label="Anchor entropy radar" requires={anchor.requires} /> : (
@@ -813,7 +807,7 @@ export default function Deliverables({ summary, sections, brandId, brandName, br
 
       {/* Module coverage matrix — all features / functions at a glance */}
       <div className="deliverable-group">
-        <h2 className="deliverable-group-title">Appendix · All-module coverage <span>{health.ok} verified · {health.un} no-data · {health.er} error — full functions &amp; sub-functions ship in the PDF Appendix A (42 sections: 35 core + 7 extended)</span></h2>
+        <h2 className="deliverable-group-title">Appendix · All-module coverage <span>{health.ok} verified · {health.un} no-data · {health.er} error — full functions &amp; sub-functions ship in the PDF Appendix A ({APP.sections} sections: {APP.coreModules} core + {APP.extendedModules} extended)</span></h2>
         <div className="deliverable-block">
           <p className="deliverable-note" style={{ marginTop: 0, display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
             <span style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: 999, padding: '2px 8px', fontSize: '0.68rem' }}>SerpAPI → 7d-cache → Brave → Bing Web → Bing RSS → ddgs</span>
@@ -826,7 +820,7 @@ export default function Deliverables({ summary, sections, brandId, brandName, br
               <span title="SERP via Bing Web Search API — paid fallback" style={{ fontSize: '0.62rem', padding: '2px 7px', borderRadius: 999, background: '#7c6cf0', color: '#fff' }}>Bing Web</span>
               <span title="SERP via Bing RSS (free) — no key, honest fallback" style={{ fontSize: '0.62rem', padding: '2px 7px', borderRadius: 999, background: '#f59e0b', color: '#fff' }}>Bing RSS (free)</span>
               <span title="ddgs library (free) — DuckDuckGo, DDG HTML leg removed v2026.2" style={{ fontSize: '0.62rem', padding: '2px 7px', borderRadius: 999, background: '#64748b', color: '#fff' }}>ddgs (free)</span>
-              <span style={{ fontSize: '0.62rem', color: 'var(--text-muted)', alignSelf: 'center' }}>· Hover provider on row for full method · Transparency = honest upsell</span>
+              <span style={{ fontSize: '0.62rem', color: 'var(--text-muted)', alignSelf: 'center' }}>· Hover provider on row for full method · Source, method, retrieval time, confidence — no fabricated metrics</span>
             </div>
             <table>
               <thead><tr><th style={{ width: '44px' }}>#</th><th>Module / feature</th><th style={{ width: '110px' }}>Status</th><th>Assessment / function signal</th><th style={{ width: '90px' }}>Findings</th><th style={{ width: '90px' }}>Confidence</th></tr></thead>
@@ -855,7 +849,7 @@ export default function Deliverables({ summary, sections, brandId, brandName, br
           </div>
           <p className="deliverable-note" style={{ marginBottom: 0, display: 'flex', gap: '0.45rem', alignItems: 'flex-start' }}>
             <FileText size={13} style={{ flexShrink: 0, marginTop: '2px' }} />
-            <span>Per-module deep dives (evidence tables, recommendations, actions, limitations, verified sources) live in the “All Modules” tab and in full inside the downloaded PDF — cover, charts, all 5 outputs, Appendix A (42 sections: 35 core + 7 extended) and Appendix B (methodology + source library). CSV includes confidence+evidence+provider per row.</span>
+            <span>Per-module deep dives (evidence tables, recommendations, actions, limitations, verified sources) live in the “All Modules” tab and in full inside the downloaded PDF — cover, charts, all 5 outputs, Appendix A ({APP.sections} sections: {APP.coreModules} core + {APP.extendedModules} extended) and Appendix B (methodology + source library). CSV includes confidence+evidence+provider per row.</span>
           </p>
         </div>
       </div>
@@ -863,7 +857,7 @@ export default function Deliverables({ summary, sections, brandId, brandName, br
       <div className="deliverable-block" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
         <p className="deliverable-note" style={{ margin: 0, display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
           {health.er > 0 ? <AlertTriangle size={13} /> : <CheckCircle2 size={13} />}
-          Need this offline? The enterprise PDF contains the cover, KPI cards, charts, all 5 outputs, all 35 modules and the verified source library.
+          Need this offline? The enterprise PDF contains the cover, KPI cards, charts, all 5 outputs, all {APP.sections} modules and the verified source library.
         </p>
         <PdfButton brandId={brandId} brandName={brandName} />
       </div>

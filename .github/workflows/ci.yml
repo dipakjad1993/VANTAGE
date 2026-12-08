@@ -17,6 +17,8 @@ jobs:
           python -c "import main; from backend.modules.registry import get_registry; assert len(get_registry()) == 35; print('import OK: 35 modules')"
       - name: Anti-fabrication static audit
         run: python scripts/anti_fabrication_check.py
+      - name: Enterprise UI integrity gate
+        run: python scripts/ui_integrity_check.py
       - name: Lean-import audit (no ML-stack hard imports in base install)
         run: python scripts/lean_import_check.py
       - name: Python 3.11 syntax compat (CI runs 3.11; dev may run newer)

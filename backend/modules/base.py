@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """ModuleResult + registry + resilience primitives for the 35-module engine.
 
-Every module returns a ModuleResult — never raises into the runner, never
+Every module returns a ModuleResult â€” never raises into the runner, never
 fabricates. Per-module timeout + exponential-backoff retry + circuit breaker
 make /progress/{brand_id} stable under provider outages.
 """
@@ -25,7 +25,7 @@ class ModuleResult:
     recommendations: list[str] = field(default_factory=list)
     methodology: str = ""
     runtime_ms: int = 0
-    confidence: float = 1.0
+    confidence: float = 0.0
     provider: str = "free-tier"
     verified: bool = True
 
@@ -68,7 +68,7 @@ async def run_module_guarded(
     """Run a feature_* callable with timeout + retry + circuit breaker.
 
     Returns the module's plain dict (with status/methodology/...). On total
-    failure returns an honest error dict — never fabricated data.
+    failure returns an honest error dict â€” never fabricated data.
     """
     started = time.time()
     if not breaker_allows(key):
@@ -80,17 +80,18 @@ async def run_module_guarded(
             "recommendations": ["Retry after cooldown; check provider keys in /api/v1/provider-status."],
             "methodology": "registry circuit-breaker (3 consecutive failures, 5-min cooldown). No live call attempted.",
             "runtime_ms": 0,
-            "confidence": 1.0,
+            "confidence": 0.0,
             "provider": "none",
         }
     last_err: Optional[str] = None
     for attempt in range(retries + 1):
         try:
             out = await asyncio.wait_for(fn(*args, **kwargs), timeout=timeout_secs)
-            breaker_record(key, True)
             if isinstance(out, dict):
+                breaker_record(key, str(out.get("status", "")).lower() in {"ok", "verified"})
                 out.setdefault("runtime_ms", int((time.time() - started) * 1000))
                 return out
+            breaker_record(key, False)
             return {
                 "status": "error",
                 "assessment": f"{key} returned non-dict payload.",
@@ -99,7 +100,7 @@ async def run_module_guarded(
                 "recommendations": [],
                 "methodology": "registry guard: unexpected return type.",
                 "runtime_ms": int((time.time() - started) * 1000),
-                "confidence": 1.0,
+                "confidence": 0.0,
             }
         except asyncio.TimeoutError:
             last_err = f"timeout after {timeout_secs}s (attempt {attempt + 1})"
@@ -116,6 +117,6 @@ async def run_module_guarded(
         "recommendations": ["Re-run; if persistent, inspect server logs and provider status."],
         "methodology": "registry guard: timeout+retry exhausted. No data fabricated.",
         "runtime_ms": int((time.time() - started) * 1000),
-        "confidence": 1.0,
+        "confidence": 0.0,
         "provider": "none",
     }

@@ -19,8 +19,12 @@ export interface AppMeta {
   enterprise_sections: number;
   routers: number;
   p0_2026: string[];
-  search_chain: string;
+  search_chain?: string;
+  status?: string;
+  rule?: string;
 }
+
+export type MetaStatus = 'loading' | 'live' | 'unavailable';
 
 interface Toast {
   id: number;
@@ -30,6 +34,7 @@ interface Toast {
 
 interface AppContextValue {
   meta: AppMeta;
+  metaStatus: MetaStatus;
   brands: BrandSummary[];
   brandsLoading: boolean;
   selectedBrand: BrandSummary | null;
@@ -49,13 +54,16 @@ const FALLBACK_META: AppMeta = {
   enterprise_sections: APP.sections,
   routers: APP.routers,
   p0_2026: [],
-  search_chain: 'SerpAPI -> 7d-cache -> Brave -> Bing Web -> Bing RSS -> ddgs',
+  search_chain: undefined,
+  status: 'unavailable',
+  rule: APP.rule,
 };
 
 const AppContext = createContext<AppContextValue | undefined>(undefined);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [meta, setMeta] = useState<AppMeta>(FALLBACK_META);
+  const [metaStatus, setMetaStatus] = useState<MetaStatus>('loading');
   const [brands, setBrands] = useState<BrandSummary[]>([]);
   const [brandsLoading, setBrandsLoading] = useState(true);
   const [selectedBrandId, setSelectedBrandId] = useState<number | null>(() => {
@@ -71,7 +79,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let live = true;
     safeGet<AppMeta>('/meta').then((m) => {
-      if (live && m && m.version) setMeta(m);
+      if (!live) return;
+      if (m && m.version) {
+        setMeta(m);
+        setMetaStatus('live');
+      } else {
+        setMetaStatus('unavailable');
+      }
     });
     return () => {
       live = false;
@@ -130,6 +144,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<AppContextValue>(
     () => ({
       meta,
+      metaStatus,
       brands,
       brandsLoading,
       selectedBrand,
@@ -140,7 +155,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toasts,
       dismissToast,
     }),
-    [meta, brands, brandsLoading, selectedBrand, selectedBrandId, refreshBrands, notify, toasts, dismissToast],
+    [meta, metaStatus, brands, brandsLoading, selectedBrand, selectedBrandId, refreshBrands, notify, toasts, dismissToast],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

@@ -2,6 +2,12 @@ from pydantic_settings import BaseSettings
 from typing import Optional
 import os
 
+CORE_MODULES = 35
+EXTENDED_MODULES = 7
+ENTERPRISE_SECTIONS = CORE_MODULES + EXTENDED_MODULES
+ROUTER_COUNT = 50
+
+
 class Settings(BaseSettings):
     APP_NAME: str = "VANTAGE - Entity-First Off-Page Intelligence"
     APP_VERSION: str = "2026.4.1"

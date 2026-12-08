@@ -2,19 +2,27 @@ import { useEffect, useState } from 'react';
 import { Sparkles, Search, MessageSquareQuote, TrendingUp } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { safeGet, formatNumber } from '../lib/http';
-import { Card, CardHeader, DataState, EmptyState, KpiCard, LoadingBlock, PageHeader, DataTable, Badge } from '../components/ui';
+import { Card, CardHeader, DataState, EmptyState, FreshnessChip, KpiCard, LoadingBlock, PageHeader, DataTable, Badge, Tabs } from '../components/ui';
 import { Link } from 'react-router-dom';
+import { ENGINES } from '../config/app';
+import { useSettings } from '../context/SettingsContext';
 
 export default function AiVisibility() {
   const { selectedBrand, selectedBrandId } = useApp();
+  const { settings } = useSettings();
   const [result, setResult] = useState<any>(null);
   const [aio, setAio] = useState<any>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [engine, setEngine] = useState<string>(settings.defaultEngine);
+
+  useEffect(() => { setEngine(settings.defaultEngine); }, [settings.defaultEngine]);
 
   useEffect(() => {
     if (!selectedBrandId) return;
     let live = true;
     setLoading(true);
+    setError(null);
     Promise.all([
       safeGet<any>(`/analysis/results/${selectedBrandId}`),
       safeGet<any>(`/aio-tracker/report/${selectedBrandId}`),
@@ -22,6 +30,7 @@ export default function AiVisibility() {
       if (!live) return;
       setResult(r && r.status !== 'no_results' ? r : null);
       setAio(a);
+      setError(!r && !a ? 'Analysis results and AIO tracker did not respond.' : null);
       setLoading(false);
     });
     return () => { live = false; };
@@ -36,23 +45,39 @@ export default function AiVisibility() {
   const sentiment = sec.sentiment ?? {};
   const proxyRate = aiVis?.metrics?.proxy_sov;
   const promptRate = prompts?.citation_rate;
-  const unavailable = !result && !aio;
+  const unavailable = !result && !aio && !error;
 
   return (
     <>
       <PageHeader
         eyebrow="AI Visibility Command Center"
         title={<>How <span className="gradient-text">{selectedBrand.name}</span> appears in AI answers</>}
-        subtitle="Track AI Overviews, LLM citations, zero-click presence, sentiment and source influence. Missing providers return unavailable - never fabricated."
+        subtitle="Track AI Overviews, LLM citations, zero-click presence, sentiment and source influence."
+        actions={<FreshnessChip retrievedAt={result?.completed_at || aio?.retrieved_at} thresholdDays={settings.freshnessDays} />}
       />
       {loading && <LoadingBlock label="Loading AI visibility data…" />}
+      {error && <DataState status="error" title="AI visibility endpoints did not respond" message={error} requires="Analysis + AIO tracker APIs" />}
       {!loading && unavailable && <EmptyState title="No AI visibility data yet" message="Run an analysis and configure AIO/LLM providers where available. VANTAGE will show honest unavailable states for missing keys." action={<Link to="/run" className="btn btn-primary">Run analysis</Link>} />}
 
       {(result || aio) && (
         <>
+          <Tabs value={engine} onChange={setEngine} items={ENGINES.map((item) => ({ key: item.key, label: item.label }))} />
+          {engine !== 'all' && (
+            <DataState
+              status="unavailable"
+              title={`${ENGINES.find((item) => item.key === engine)?.label} evidence not stored separately`}
+              message={ENGINES.find((item) => item.key === engine)?.note || 'AIO tracker stores per-engine results when configured.'}
+              requires="Per-engine AIO snapshot"
+            />
+          )}
+          <DataState
+            status="info"
+            title="Mentions are not citations"
+            message="An answer can name a brand without citing its website. Published 2026 research puts their overlap as low as 30% on Gemini — read the two KPIs separately."
+          />
           <div className="kpi-grid">
             <KpiCard label="AIO / proxy citation" value={aio?.citation_rate != null ? `${formatNumber(aio.citation_rate)}%` : proxyRate != null ? `${formatNumber(Number(proxyRate) * 100)}%` : '\u2014'} sub={aio?.citation_rate != null ? 'AI Overview citations' : proxyRate != null ? 'SERP proxy share of model' : 'No AIO/provider data'} icon={Sparkles} tone="violet" />
-            <KpiCard label="LLM citation score" value={formatNumber(llm.score ?? llm.citation_rate ?? promptRate)} sub={llm.status === 'unavailable' ? 'Requires LLM key' : 'Model perception / citation'} icon={BrainIcon} tone="indigo" />
+            <KpiCard label="LLM citation score" value={formatNumber(llm.score ?? llm.citation_rate ?? promptRate)} sub={llm.status === 'unavailable' ? 'Requires LLM key' : 'Model perception / citation'} icon={Sparkles} tone="indigo" />
             <KpiCard label="Prompt coverage" value={formatNumber(prompts.tested ?? aiVis?.metrics?.prompts_tested)} sub={prompts.cited != null ? `${formatNumber(prompts.cited)} cited` : 'Prompts tracked / tested'} icon={Search} tone="cyan" />
             <KpiCard label="Sentiment" value={formatNumber(sentiment.score ?? sentiment.sentiment_score)} sub={sentiment.status === 'unavailable' ? 'Requires sentiment source' : 'Narrative tone'} icon={MessageSquareQuote} tone="emerald" />
           </div>
@@ -96,7 +121,7 @@ export default function AiVisibility() {
                     <div className="v-metric-tile"><span>Score</span><strong>{formatNumber(llm.score)}</strong></div>
                     <div className="v-metric-tile"><span>Confidence</span><strong>{formatNumber(llm.confidence)}</strong></div>
                   </div>
-                  <Link to="/modules?q=llm" className="btn btn-ghost" style={{ marginTop: 12 }}>Open LLM modules</Link>
+                  <Link to="/modules/llm_perception" className="btn btn-ghost" style={{ marginTop: 12 }}>Open LLM perception evidence</Link>
                 </>
               )}
             </Card>
@@ -107,4 +132,3 @@ export default function AiVisibility() {
   );
 }
 
-function BrainIcon(props: any) { return <Sparkles {...props} />; }

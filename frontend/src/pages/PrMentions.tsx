@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { PenTool, Link2, Mic, Radio, TrendingUp } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { safeGet, formatNumber } from '../lib/http';
-import { Card, CardHeader, DataState, EmptyState, KpiCard, LoadingBlock, PageHeader, Badge, DataTable } from '../components/ui';
+import { Card, CardHeader, DataState, EmptyState, FreshnessChip, KpiCard, LoadingBlock, PageHeader, Badge, DataTable } from '../components/ui';
 
 export default function PrMentions() {
   const { selectedBrand, selectedBrandId } = useApp();
@@ -31,16 +31,25 @@ export default function PrMentions() {
   const unlinked = sec.unlinked_citations ?? {};
   const podcasts = sec.podcast_video ?? {};
   const dataPr = sec.data_pr ?? {};
+  const retrieved = result?.completed_at || result?.started_at || null;
+  const totalMentions = Number(unlinked.total_mentions_found ?? unlinked.total ?? 0);
+  const unlinkedCount = Number(unlinked.unlinked_count ?? unlinked.count ?? 0);
 
   return (
     <>
-      <PageHeader eyebrow="Earned authority" title={<>PR &amp; mentions for <span className="gradient-text">{selectedBrand.name}</span></>} subtitle="PR hooks, unlinked mentions, podcast appearances and source ROI - with confidence and evidence." />
+      <PageHeader
+        eyebrow="Earned authority"
+        title={<>PR &amp; mentions for <span className="gradient-text">{selectedBrand.name}</span></>}
+        subtitle="PR hooks, unlinked mentions, podcast appearances and source ROI — with confidence and evidence."
+        actions={<FreshnessChip retrievedAt={retrieved} />}
+      />
       {loading && <LoadingBlock label="Loading PR intelligence…" />}
       {!loading && !result && <EmptyState title="No PR data yet" message="Run a full analysis to populate PR and mention modules." action={<Link to="/run" className="btn btn-primary">Run analysis</Link>} />}
       {result && (
         <>
           <div className="kpi-grid">
             <KpiCard label="PR hooks" value={formatNumber(hooks.hook_count ?? hooks.count)} sub={dataPr.status === 'unavailable' ? 'Newsworthy angles' : 'Data-backed angles'} icon={PenTool} tone="violet" />
+            <KpiCard label="Unlinked-to-linked" value={totalMentions > 0 ? `${formatNumber(unlinkedCount)} of ${formatNumber(totalMentions)}` : '\u2014'} sub="Reclaimable link equity" icon={Link2} tone="amber" />
             <KpiCard label="Unlinked mentions" value={formatNumber(unlinked.unlinked_count ?? unlinked.count)} sub="Link equity opportunities" icon={Link2} tone="amber" />
             <KpiCard label="Podcast signals" value={formatNumber(podcasts.opportunity_count ?? podcasts.count)} sub={podcasts.unique_platforms ? `${formatNumber(podcasts.unique_platforms)} platforms` : 'Transcript mentions'} icon={Mic} tone="cyan" />
             <KpiCard label="Source ROI" value={influence?.roi != null ? `${formatNumber(influence.roi)}x` : formatNumber(influence?.score)} sub="Citation influence" icon={TrendingUp} tone="emerald" />
@@ -52,7 +61,7 @@ export default function PrMentions() {
               {sentiment?.status === 'unavailable' || (!sentiment && sec.sentiment?.status === 'unavailable') ? <DataState status="unavailable" message={sentiment?.reason || sec.sentiment?.reason || 'Sentiment data unavailable.'} requires="Sentiment source configured" /> : (
                 <p className="v-muted">{sentiment?.summary || sentiment?.executive_takeaway || sec.sentiment?.executive_takeaway || 'Inspect the sentiment module for live narrative analysis.'}</p>
               )}
-              <Link to="/modules?q=sentiment" className="btn btn-ghost" style={{ marginTop: 10 }}>Open sentiment module</Link>
+              <Link to="/modules/sentiment" className="btn btn-ghost" style={{ marginTop: 10 }}>Open sentiment module</Link>
             </Card>
             <Card>
               <CardHeader title="Unlinked mention queue" subtitle="Highest-value link reclamation" icon={Link2} />

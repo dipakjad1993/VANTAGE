@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Extended modules 36-42 — live implementations callable from the engine.
+"""Extended modules 36-42 â€” live implementations callable from the engine.
 
 Each returns the same module-dict shape as the canonical 35 so Appendix A /
 progress polling stay uniform.
@@ -30,7 +30,7 @@ async def _wrap(key: str, num: int, name: str, coro) -> dict:
             "assessment": f"{name} failed: {err if 'err' in dir() else 'unknown'}",
             "metrics": {}, "sources": [], "recommendations": [],
             "methodology": "extended module guard.",
-            "runtime_ms": int((time.time() - t0) * 1000), "confidence": 1.0}
+            "runtime_ms": int((time.time() - t0) * 1000), "confidence": 0.0}
 
 
 async def module_bot_governance(brand_id: int, brand_cfg: dict) -> dict:
@@ -87,7 +87,7 @@ async def module_proxy_sov(brand_id: int, brand_cfg: dict) -> dict:
             "status": "unavailable", "assessment": getattr(res, "reason", "unavailable"),
             "metrics": {}, "sources": [], "recommendations": [],
             "methodology": "proxy SoV requires live search.",
-            "runtime_ms": int((time.time() - t0) * 1000), "confidence": 1.0}
+            "runtime_ms": int((time.time() - t0) * 1000), "confidence": 0.0}
 
 
 EXTENDED = [module_bot_governance, module_prompt_tracking, module_kg_ops,
