@@ -1,11 +1,13 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Boxes, Command, FileText, History, LayoutDashboard, ListChecks, Menu, Network,
   PenTool, Play, Plug, Search, Server, Settings, ShieldAlert, ShieldCheck,
   Sparkles, X,
 } from 'lucide-react';
-import { APP, NAV_SECTIONS, ROLE_VIEWS, WORKFLOW_STEPS, type RoleKey } from '../config/app';
+import {
+  APP, NAV_SECTIONS, ROLE_VIEWS, WORKFLOW_STEPS, stageForPath, type RoleKey,
+} from '../config/app';
 import { useApp } from '../context/AppContext';
 import { useRole } from '../context/RoleContext';
 import ThemeToggle from './ThemeToggle';
@@ -60,18 +62,22 @@ export default function AppShell() {
 
   const changeRole = (value: RoleKey) => {
     setRole(value);
-    if (!allowed.includes(value) && value !== 'all' && value !== 'admin') {
-      const paths = ROLE_VIEWS[value].paths;
-      if (paths.length && !paths.includes(location.pathname)) navigate(paths[0]);
+    const nextPaths = ROLE_VIEWS[value].paths;
+    // Empty path list = unrestricted persona (full workspace / admin).
+    if (nextPaths.length > 0 && !nextPaths.some((p) => location.pathname === p || location.pathname.startsWith(`${p}/`))) {
+      navigate(nextPaths[0]);
     }
   };
 
-  const submitSearch = (event: FormEvent) => {
-    event.preventDefault();
-    setPaletteOpen(true);
+  const onBrandChange = (value: string) => {
+    if (value === '__new') {
+      navigate('/run');
+      return;
+    }
+    selectBrand(value ? Number(value) : null);
   };
 
-  const activeStepIndex = WORKFLOW_STEPS.findIndex((step) => step.to === location.pathname);
+  const activeStage = stageForPath(location.pathname);
 
   return (
     <div className="app-shell">
@@ -101,9 +107,9 @@ export default function AppShell() {
             <button
               type="button"
               key={step.key}
-              className={`workflow-step ${activeStepIndex === index ? 'active' : ''}`}
+              className={`workflow-step ${activeStage === step.key ? 'active' : ''}`}
               onClick={() => navigate(step.to)}
-              aria-current={activeStepIndex === index ? 'step' : undefined}
+              aria-current={activeStage === step.key ? 'step' : undefined}
             >
               <span className="workflow-index">{index + 1}</span>
               <span>{step.label}</span>
@@ -153,32 +159,33 @@ export default function AppShell() {
               <span className="sr-only">Active brand</span>
               <select
                 value={selectedBrandId ?? ''}
-                onChange={(event) => selectBrand(event.target.value ? Number(event.target.value) : null)}
+                onChange={(event) => onBrandChange(event.target.value)}
                 disabled={brandsLoading}
               >
                 {brands.length === 0 && <option value="">{brandsLoading ? 'Loading brands…' : 'No brands yet'}</option>}
                 {brands.map((brand) => (
                   <option key={brand.id} value={brand.id}>{brand.name} ({brand.domain})</option>
                 ))}
+                <option value="__new">+ Register a new brand</option>
               </select>
             </label>
 
-            <form className="global-search" onSubmit={submitSearch} role="search">
+            <button
+              type="button"
+              className="global-search global-search-trigger"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Open command palette (Ctrl or Command + K)"
+            >
               <Search size={15} aria-hidden="true" />
-              <input
-                value=""
-                readOnly
-                onClick={() => setPaletteOpen(true)}
-                placeholder="Search pages, modules, signals…"
-                aria-label="Open command palette"
-              />
-              <button type="submit" className="command-trigger" aria-label="Open command palette"><Command size={14} /> K</button>
-            </form>
+              <span className="global-search-placeholder">Search pages, modules, signals…</span>
+              <span className="command-trigger" aria-hidden="true"><Command size={14} /> K</span>
+            </button>
           </div>
 
           <div className="v-topbar-right">
-            <label className="role-switcher" title="Role view">
-              <span className="sr-only">Role view</span>
+            <Link to="/run" className="btn btn-primary btn-sm new-analysis-btn"><Play size={14} /> New analysis</Link>
+            <label className="role-switcher" title="Persona preview — not server-enforced RBAC">
+              <span className="sr-only">Persona preview</span>
               <select value={role} onChange={(event) => changeRole(event.target.value as RoleKey)}>
                 {Object.entries(ROLE_VIEWS).map(([key, view]) => <option key={key} value={key}>{view.label}</option>)}
               </select>
@@ -194,7 +201,11 @@ export default function AppShell() {
 
         <div className="v-context-bar">
           <Breadcrumbs />
-          <span className="v-context-source">{meta.search_chain ? `Chain: ${meta.search_chain}` : 'Provider chain unavailable — /meta did not respond'}</span>
+          <span className="v-context-source">
+            <span className={`status-dot ${metaStatus === 'live' ? '' : 'warn'}`} aria-hidden="true" />
+            {' '}Real data only · evidence-linked ·{' '}
+            <Link to="/integrations">provider chain &amp; data policy</Link>
+          </span>
         </div>
 
         <main id="main-content" className="app-content" tabIndex={-1}>
@@ -203,8 +214,9 @@ export default function AppShell() {
 
         <footer className="app-footer">
           <span>{APP.fullName} · v{meta.version}</span>
-          <span>{meta.rule || APP.rule}</span>
-          <Link to="/settings">Data policy &amp; settings</Link>
+          <span>
+            <Link to="/settings">Data policy</Link> · <Link to="/integrations">Integrations</Link> · <Link to="/admin">Governance</Link>
+          </span>
         </footer>
       </div>
 

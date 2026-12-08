@@ -1,6 +1,7 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+﻿import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { APP, DEFAULT_BRAND_KEY } from '../config/app';
-import { getJson, safeGet } from '../lib/http';
+import { getJson } from '../lib/http';
+import { getMeta } from '../lib/typed';
 
 export interface BrandSummary {
   id: number;
@@ -78,10 +79,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let live = true;
-    safeGet<AppMeta>('/meta').then((m) => {
+    getMeta().then((m: any) => {
       if (!live) return;
       if (m && m.version) {
-        setMeta(m);
+        setMeta(m as AppMeta);
         setMetaStatus('live');
       } else {
         setMetaStatus('unavailable');

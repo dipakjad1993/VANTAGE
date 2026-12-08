@@ -40,6 +40,7 @@ export default function Admin() {
   const [plans, setPlans] = useState<any>(null);
   const [tenant, setTenant] = useState<any>(null);
   const [posture, setPosture] = useState<Posture | null>(null);
+  const [audit, setAudit] = useState<any[] | null>(null);
   const [checklist, setChecklist] = useState<Record<string, boolean>>(readChecklist);
 
   useEffect(() => {
@@ -48,8 +49,9 @@ export default function Admin() {
       safeGet<any>('/billing/plans'),
       safeGet<any>('/billing/tenant'),
       safeGet<Posture>('/admin/posture'),
-    ]).then(([p, t, s]) => {
-      if (live) { setPlans(p); setTenant(t); setPosture(s); }
+      safeGet<any>('/enterprise/audit-log?limit=25'),
+    ]).then(([p, t, s, a]) => {
+      if (live) { setPlans(p); setTenant(t); setPosture(s); setAudit(Array.isArray(a?.events) ? a.events : null); }
     });
     return () => { live = false; };
   }, []);
@@ -149,6 +151,24 @@ export default function Admin() {
           <Badge tone="good">Evidence-linked claims</Badge>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader title="Audit log" subtitle="Newest first · read from /api/v1/enterprise/audit-log" icon={ScrollText} />
+        {audit === null ? (
+          <DataState status="unavailable" title="Audit log unavailable" message="The enterprise audit endpoint did not return events. Nothing is fabricated." requires="GET /api/v1/enterprise/audit-log" />
+        ) : audit.length === 0 ? (
+          <p className="v-muted">No audit events recorded yet. Actions, exports and governance writes append here.</p>
+        ) : (
+          <DataTable
+            columns={['When', 'Event', 'Detail']}
+            rows={audit.map((event, index) => [
+              <span key={`t-${index}`} className="v-muted">{String(event?.at || '').replace('T', ' ').slice(0, 19) || '—'}</span>,
+              <strong key={`e-${index}`}>{String(event?.event || 'unknown')}</strong>,
+              <code key={`d-${index}`} className="v-muted">{JSON.stringify(event?.detail ?? {}).slice(0, 120)}</code>,
+            ])}
+          />
+        )}
+      </Card>
 
       <Card>
         <CardHeader

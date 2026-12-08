@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Boxes, Search, Filter, ShieldCheck, Share2 } from 'lucide-react';
 import { FEATURES, type FeatureDef } from '../data/features';
 import { APP, PROVENANCE_COPY } from '../config/app';
@@ -8,9 +8,10 @@ import { useApp } from '../context/AppContext';
 import { useSettings } from '../context/SettingsContext';
 import { safeGet, formatValue } from '../lib/http';
 import {
-  Badge, Card, CardHeader, CopyButton, DataState, EmptyState, EvidenceDrawer,
+  Badge, Card, CardHeader, CopyButton, DataState, EvidenceDrawer,
   FreshnessChip, LoadingBlock, PageHeader, ScoreRing,
 } from '../components/ui';
+import { NoBrandState } from '../components/BrandGate';
 
 type Tier = 'all' | 'core' | 'extended';
 
@@ -104,7 +105,7 @@ export default function ModuleExplorer() {
       </Card>
 
       {loading && <LoadingBlock label="Loading module results…" />}
-      {!selectedBrand && <EmptyState title="No brand selected" message="Select a brand or run an analysis to see module data." action={<Link to="/run" className="btn btn-primary">Run analysis</Link>} />}
+      {!selectedBrand && <NoBrandState icon={Boxes} message="Select a brand or run an analysis to browse every module with per-module evidence, freshness and unavailable states." preview={['Module scores', 'Evidence coverage', 'Run to run deltas']} />}
 
       <div className="module-grid">
         {filtered.map((feature) => {

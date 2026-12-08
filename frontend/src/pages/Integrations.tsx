@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Plug, RefreshCw, KeyRound, Activity } from 'lucide-react';
-import { safeGet, formatValue } from '../lib/http';
+import { Plug, RefreshCw, KeyRound, Activity, Wifi } from 'lucide-react';
+import { safeGet } from '../lib/http';
 import { useApp } from '../context/AppContext';
 import { Badge, Card, CardHeader, DataState, FreshnessChip, LoadingBlock, PageHeader, DataTable } from '../components/ui';
 
@@ -8,66 +8,81 @@ export default function Integrations() {
   const { notify, meta, metaStatus } = useApp();
   const [providers, setProviders] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [probing, setProbing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(() => {
-    setLoading(true);
+  const load = useCallback((live: boolean) => {
+    if (live) setProbing(true); else setLoading(true);
     setError(null);
-    safeGet<any>('/provider-status').then((result) => {
+    safeGet<any>(`/enterprise/provider-probes?live=${live ? 1 : 0}`).then((result) => {
       setProviders(result);
-      setError(result ? null : 'Provider status endpoint did not respond.');
+      setError(result ? null : 'Provider probe endpoint did not respond.');
       setLoading(false);
+      setProbing(false);
     });
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(false); }, [load]);
 
   const entries = Object.entries((providers?.providers ?? {}) as Record<string, any>);
+  const configuredCount = entries.filter(([, provider]) => provider?.configured).length;
+
+  const toneFor = (probe?: string) =>
+    probe === 'reachable' ? 'good' : probe === 'error' || probe === 'unreachable' ? 'bad' : probe === 'skipped' ? 'warn' : 'info';
 
   return (
     <>
       <PageHeader
         eyebrow="Workspace"
         title={<>Integration &amp; <span className="gradient-text">provider health</span></>}
-        subtitle="See which data providers are live, which keys are missing and how the fallback chain behaves before a run starts."
+        subtitle="Which providers are configured, and — with a live probe — whether they are actually reachable right now."
         actions={
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={() => {
-              load();
-              notify(error ? 'Provider status refresh failed.' : 'Refreshing provider status…', error ? 'error' : 'info');
-            }}
-          >
-            <RefreshCw size={15} /> Refresh
-          </button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-ghost" onClick={() => load(false)} disabled={loading}>
+              <RefreshCw size={15} /> Refresh
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                load(true);
+                notify('Running live reachability probes (no credentials sent)…', 'info');
+              }}
+              disabled={probing}
+            >
+              <Wifi size={15} /> {probing ? 'Probing…' : 'Run live probe'}
+            </button>
+          </div>
         }
       />
       {loading && <LoadingBlock label="Checking providers…" />}
-      {error && <DataState status="error" title="Provider status unavailable" message={error} requires="GET /api/v1/provider-status" />}
+      {error && <DataState status="error" title="Provider status unavailable" message={error} requires="GET /api/v1/enterprise/provider-probes" />}
       {!loading && !error && !providers && <DataState status="unavailable" title="No provider records returned" requires="Backend provider registry" />}
 
       {providers && (
         <>
           <div className="kpi-grid">
-            <div className="v-kpi tone-emerald"><div className="v-kpi-top"><span className="v-kpi-label">Configured</span></div><div className="v-kpi-value">{providers.configured?.length ?? 0}</div></div>
+            <div className="v-kpi tone-emerald"><div className="v-kpi-top"><span className="v-kpi-label">Configured</span></div><div className="v-kpi-value">{configuredCount}</div></div>
             <div className="v-kpi tone-cyan"><div className="v-kpi-top"><span className="v-kpi-label">Providers tracked</span></div><div className="v-kpi-value">{entries.length}</div></div>
-            <div className="v-kpi tone-violet"><div className="v-kpi-top"><span className="v-kpi-label">Last checked</span></div><div className="v-kpi-value small"><FreshnessChip retrievedAt={providers.retrieved_at} /></div></div>
+            <div className="v-kpi tone-violet"><div className="v-kpi-top"><span className="v-kpi-label">Mode</span></div><div className="v-kpi-value small">{providers.live ? 'Live probe' : 'Config only'}</div></div>
+            <div className="v-kpi tone-amber"><div className="v-kpi-top"><span className="v-kpi-label">Checked</span></div><div className="v-kpi-value small"><FreshnessChip retrievedAt={providers.retrieved_at} /></div></div>
           </div>
 
           <Card>
-            <CardHeader title="Provider status" subtitle="Configuration and connectivity" icon={Plug} />
+            <CardHeader title="Provider status" subtitle={providers.live ? 'Reachability + latency (credentials never sent)' : 'Configuration only — run a live probe to test reachability'} icon={Plug} />
             {entries.length === 0 ? <p className="v-muted">No provider records returned.</p> : (
               <DataTable
-                columns={['Provider', 'Configured', 'Status', 'Detail']}
-                rows={entries.map(([name, provider]: any) => [
+                columns={['Provider', 'Configured', 'Requires', 'Probe', 'Latency']}
+                rows={entries.map(([name, provider]) => [
                   <strong key={name}>{name}</strong>,
                   <Badge key={`c-${name}`} tone={provider?.configured ? 'good' : 'warn'}>{provider?.configured ? 'Yes' : 'No'}</Badge>,
-                  <Badge key={`s-${name}`} tone={provider?.status === 'ok' || provider?.status === 'healthy' ? 'good' : provider?.status === 'error' ? 'bad' : 'info'}>{provider?.status || 'unknown'}</Badge>,
-                  formatValue(provider?.detail || provider?.reason || (provider?.latency_ms ? `${provider.latency_ms}ms` : null)),
+                  <span key={`r-${name}`} className="v-muted">{provider?.requires || '—'}</span>,
+                  <Badge key={`p-${name}`} tone={toneFor(provider?.probe)}>{provider?.probe || 'unknown'}</Badge>,
+                  provider?.latency_ms != null ? `${provider.latency_ms}ms` : (provider?.http_status ? `HTTP ${provider.http_status}` : '—'),
                 ])}
               />
             )}
+            {providers.live && <p className="field-hint">A probe only checks reachability; it never sends provider credentials or consumes quota.</p>}
           </Card>
 
           <div className="overview-grid">
@@ -76,7 +91,7 @@ export default function Integrations() {
               <ul className="plain-list">
                 <li>Provider keys are read from backend environment or the encrypted vault. Never paste live keys into the browser.</li>
                 <li>Missing keys degrade to the free fallback chain or return an explicit unavailable state.</li>
-                <li>Rotate keys in your hosting provider, then refresh this page and run a smoke analysis.</li>
+                <li>Rotate keys in your hosting provider, then run a live probe and a smoke analysis.</li>
               </ul>
             </Card>
             <Card>

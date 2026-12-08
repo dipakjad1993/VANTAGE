@@ -4,6 +4,7 @@ import { Gauge, Globe2, FileCode2, Bot } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { safeGet, formatNumber } from '../lib/http';
 import { Card, CardHeader, DataState, EmptyState, KpiCard, LoadingBlock, PageHeader, Badge } from '../components/ui';
+import { NoBrandState } from '../components/BrandGate';
 
 export default function TechnicalGeo() {
   const { selectedBrand, selectedBrandId } = useApp();
@@ -16,7 +17,7 @@ export default function TechnicalGeo() {
     return () => { live = false; };
   }, [selectedBrandId]);
 
-  if (!selectedBrand) return <><PageHeader eyebrow="Technical & GEO" title="Technical & GEO" subtitle="Select a brand to inspect technical off-page readiness." /><EmptyState title="No brand selected" message="Run an analysis to populate technical modules." action={<Link to="/run" className="btn btn-primary">Run analysis</Link>} /></>;
+  if (!selectedBrand) return <><PageHeader eyebrow="Technical & GEO" title="Technical & GEO" subtitle="Select a brand to inspect technical off-page readiness." /><NoBrandState icon={Gauge} message="Run an analysis to populate AEO, hreflang, GEO-crawl and AI-crawler readiness modules from real fetches." preview={['AEO readiness', 'Hreflang health', 'GEO crawl']} /></>;
 
   const sec = result?.sections ?? {};
   const aeo = sec.aeo ?? {};

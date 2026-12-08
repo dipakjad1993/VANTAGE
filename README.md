@@ -4,7 +4,7 @@
 
 **Live API:** https://complete-off-page-seo.onrender.com/ | **API docs:** https://complete-off-page-seo.onrender.com/docs | **Health:** https://complete-off-page-seo.onrender.com/health
 
-**v2026.4.1** | **42 sections** | **35 core + 7 extended modules** | **50 API routers** | **Real data only**
+**v2026.4.1** | **42 sections** | **35 core + 7 extended modules** | **51 API routers** | **Real data only**
 
 VANTAGE is a full-stack, entity-first off-page SEO and AI visibility platform. It audits how search engines, LLMs, RAG systems, newsrooms, knowledge graphs and AI answer engines perceive, cite and trust a brand - and turns those findings into owned, evidence-backed work.
 
@@ -84,6 +84,21 @@ VANTAGE is a full-stack, entity-first off-page SEO and AI visibility platform. I
 - Added security headers: CSP, HSTS over HTTPS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` and `Cross-Origin-Opener-Policy`.
 - Legacy static fallback is gated behind `SERVE_LEGACY_STATIC` and disabled by default.
 
+### Enterprise ops, demo and accessibility (audit implementation)
+
+- Added an enterprise ops router under `/api/v1/enterprise`: `provider-probes` (config-only by default, `live=1` for real reachability checks), `audit-log` and Prometheus-style `metrics`.
+- Admin now renders a live audit-log viewer; Integrations uses real provider probes with a "Run live probe" action (credentials are never sent, quota is never consumed).
+- Added a labelled sample workspace at `/demo` plus a shared first-run brand gate that previews each dashboard's KPIs and links to the sample run.
+- Rewrote the command palette for accessibility: real `dialog`/`listbox`/`option` roles, combobox semantics, focus trap, Escape close, focus restore and scroll-into-view.
+- Global search is now a button trigger (no hidden `aria-hidden` input); the role switcher gates navigation from a single source of truth; nav reduced to Analyze / Evidence / Act / Report with path-prefix stage matching.
+- Removed uncited research statistics in favour of a reusable `Footnote` / `MethodologyNote` component and plain-language methodology copy.
+- Added in-app per-IP rate limiting (`RATE_LIMIT_ENABLED`, disabled by default) plus `.env.example` entries.
+- Split frontend monoliths: `Deliverables.tsx` and `IntakeForm.tsx` are thin orchestrators over `pages/deliverables/*` and `pages/intake/*` (public imports unchanged).
+- Split backend monoliths: `analysis.py` delegates to `services/deliverables_builder.py` + `services/analysis_export.py`; `website_scraper.py` keeps the router/model and imports `services/website_scraper_core.py`.
+- Added OpenAPI type generation: `npm run gen:types` writes `openapi.json` + `src/types/openapi.d.ts`, wired through `lib/typed.ts` (`PathResponse`).
+- Repo hygiene: runtime `data/*` and the legacy `static/` tree are untracked; `data/.gitkeep` is kept. Added `favicon.svg` + OG/Twitter meta; removed dead deps (`react-window`, `date-fns`, `clsx`).
+- Fixed `/` so OpenAPI generation works (no `response_class=None`).
+
 ### CI and release quality
 
 - CI now runs both backend and frontend gates:
@@ -92,9 +107,11 @@ VANTAGE is a full-stack, entity-first off-page SEO and AI visibility platform. I
   - Enterprise UI integrity gate (claim/implementation drift + AA contrast)
   - Lean-import audit
   - Python 3.11 syntax and f-string compatibility gates
+  - Meta contract gate (backend identity == frontend fallback)
   - Backend tests
   - Frontend strict TypeScript check
   - Frontend production build
+  - Frontend unit tests (Vitest)
 - Version lock now validates `2026.4.1` across `README.md`, `config/settings.py` and `frontend/package.json`.
 - Action Center and security-header regression tests added.
 
@@ -132,7 +149,8 @@ VANTAGE audits all 42 surfaces in one run and reports only what it can verify.
 | Report Builder | PDF, CSV, JSON and scheduled-report delivery |
 | Integrations | Provider health, key posture and search fallback chain |
 | Settings | Theme, defaults, workspace and data policy |
-| Admin & Governance | Auth/RBAC readiness, tenant/billing posture and audit checklist |
+| Admin & Governance | Auth/RBAC readiness, tenant/billing posture, audit checklist and audit log |
+| Demo (`/demo`) | Labelled sample workspace so evaluators can explore before running an analysis |
 
 ---
 
@@ -214,7 +232,7 @@ The screenshot gallery under `docs/screenshots/` captures the original live audi
 
 ```mermaid
 flowchart LR
-  UI[React SPA<br/>routed VANTAGE shell] -->|/api/v1/*| API[FastAPI<br/>50 routers]
+  UI[React SPA<br/>routed VANTAGE shell] -->|/api/v1/*| API[FastAPI<br/>51 routers]
   API --> MOD[42 guarded sections<br/>35 core + 7 extended]
   MOD --> SRC[Search chain<br/>SerpAPI -> cache -> Brave -> Bing -> ddgs]
   SRC --> FREE[News, Wikipedia, Wikidata, GitHub, HN, Stack Exchange, iTunes, RDAP]
@@ -263,6 +281,15 @@ npm run dev
 
 Vite serves the SPA on its local dev port and proxies API calls as configured.
 
+Run the frontend unit tests:
+
+```bash
+cd frontend
+npm test
+```
+
+With the API running, open `/demo` to explore a labelled sample workspace (illustrative data only, never merged into real results).
+
 ### 3. Production build
 
 ```bash
@@ -305,6 +332,7 @@ Missing keys never break the app; the related module reports `unavailable` with 
 | `REQUIRE_AUTH` | `false` | Set `true` to enforce JWT on protected writes |
 | `CREDENTIALS_FERNET_KEY` | empty | Required for credential-vault writes |
 | `SERVE_LEGACY_STATIC` | `false` | Keep disabled when the SPA build is present |
+| `RATE_LIMIT_ENABLED` | `false` | Set `true` to enable in-app per-IP limiting (`RATE_LIMIT_WINDOW_SECONDS`, `RATE_LIMIT_MAX_REQUESTS`) |
 
 Generate a vault key:
 
@@ -345,6 +373,7 @@ Provider health: `/api/v1/provider-status`
 | LLM / sentiment / sources | `/api/v1/llms-audit`, `/sentiment`, `/source-influence` |
 | Technical / GEO | `/api/v1/cwv`, `/geo-lift`, `/scheduled-reports` |
 | Billing / governance | `/api/v1/billing`, `/api/v1/bot-governance` |
+| Enterprise ops | `/api/v1/enterprise` (provider probes, audit log, metrics) |
 
 ### Key calls
 
@@ -371,6 +400,13 @@ DELETE /api/v1/actions/15/{action_id}
 GET    /api/v1/actions/15/export?format=jira|asana|slack
 ```
 
+```http
+GET /api/v1/enterprise/provider-probes          # configured providers only (no network)
+GET /api/v1/enterprise/provider-probes?live=1   # real reachability + latency, no credentials sent
+GET /api/v1/enterprise/audit-log?limit=25
+GET /api/v1/enterprise/metrics                  # Prometheus text exposition
+```
+
 `run` remains available but is deprecated; use `run-async` for non-blocking execution.
 
 ---
@@ -388,6 +424,8 @@ Implemented in the application:
 - API docs excluded from CSP so Swagger/ReDoc remain usable
 - CORS origin configuration through `FRONTEND_ORIGINS`
 - Legacy static fallback gated and disabled by default
+- Optional in-app per-IP rate limiting (`RATE_LIMIT_ENABLED=true`; window/max configurable)
+- Live provider reachability probes that never transmit credentials
 
 Recommended for production:
 
@@ -429,7 +467,9 @@ Local checks:
 
 ```bash
 python scripts/check_version_lock.py
+python scripts/check_meta_contract.py
 python scripts/anti_fabrication_check.py
+python scripts/ui_integrity_check.py
 python scripts/lean_import_check.py
 python scripts/py311_compat_scan.py
 python scripts/py311_fstring_scan.py
@@ -438,19 +478,21 @@ python -m pytest -q
 cd frontend
 npx tsc -p tsconfig.json --noEmit
 npm run build
+npm test
 ```
 
-Current local status: **25 passed, 3 deselected** with no warnings. The deselected tests are the live-network suite, reserved for nightly runs.
+Current local status: **33 passed, 1 skipped** (backend) and **14 passed** (frontend) with no warnings. The skipped test is the live-network suite, reserved for nightly runs.
 
 CI (`.github/workflows/ci.yml`) runs:
 
 - Backend import check
 - Anti-fabrication, enterprise UI integrity, lean-import and Python 3.11 gates
-- Version lock
+- Version lock and meta contract gates
 - Backend tests (`not live`)
 - Frontend `npm ci`
 - Strict TypeScript check
 - Vite production build
+- Frontend unit tests (Vitest)
 
 ---
 
@@ -472,13 +514,16 @@ To deploy the new routed UI, rebuild the frontend and redeploy the container.
 
 ### Data and artifacts
 
-The following are runtime-generated and gitignored:
+The following are runtime-generated and gitignored (only `data/.gitkeep` is tracked):
 
 - `offpage_seo.db`, `search_cache.db`
 - `data/analysis_results/`, `data/run_snapshots/`
+- `data/analysis_progress/`
 - `data/actions.json`
 - `data/audit_log.jsonl`
+- `data/api_credentials.json`, `data/brand_configs*.json`
 - `data/credentials.vault`
+- `frontend/openapi.json` (regenerate with `npm run gen:types`)
 - logs and temporary files
 
 ---
@@ -495,23 +540,33 @@ VANTAGE/
 │   └── .env.example             Environment template
 ├── backend/
 │   ├── modules/                 35 core + 7 extended modules
-│   ├── api/                     Analysis, intake, scraper, actions + P0 routers
-│   └── services/                Search, governance, entity, verification, vault
+│   ├── api/                     Analysis, intake, scraper, actions, enterprise ops + P0 routers
+│   └── services/                Search, governance, entity, verification, vault,
+│                                rate_limit, deliverables_builder, analysis_export,
+│                                website_scraper_core
 ├── frontend/
 │   ├── src/
 │   │   ├── App.tsx              Routed SPA + /app alias + role guard
-│   │   ├── components/          AppShell, UI primitives, command palette, breadcrumbs, error boundary
+│   │   ├── components/          AppShell, UI primitives, command palette, BrandGate, Footnote
 │   │   ├── config/app.ts        Product identity, nav, roles, settings keys and version
 │   │   ├── config/evidence.ts   Evidence/analysis result types and status helpers
 │   │   ├── context/             Metadata, brands, selection, toasts, theme, settings, role
-│   │   ├── lib/http.ts          API client and formatting helpers
-│   │   ├── pages/               Overview, AI Visibility, Entity, Risk, etc.
+│   │   ├── data/demo.ts         Labelled sample-workspace fixtures
+│   │   ├── lib/                 http client, formatting and typed API helpers (typed.ts)
+│   │   ├── pages/               Overview, AI Visibility, Entity, Risk, Demo, etc.
+│   │   ├── pages/deliverables/  Split deliverable sections (ExecSummary, Output1-5, Appendix)
+│   │   ├── pages/intake/        Split intake steps (Core, Technical, Listening, Governance)
+│   │   ├── types/               OpenAPI-generated schema types (openapi.d.ts, api.ts)
 │   │   └── services/api.ts      Analysis and intake API calls (fetch-based)
+│   ├── public/favicon.svg       Favicon + OG/Twitter meta
+│   ├── openapi.json             Generated API schema (npm run gen:types)
 │   ├── package.json
+│   ├── vitest.config.ts
 │   └── vite.config.ts
-├── data/                        Runtime snapshots and vault (gitignored)
-├── scripts/                     Init, verification, CI gates (incl. ui_integrity_check.py)
-├── tests/                       Backend, API and security tests
+├── data/                        Runtime snapshots and vault (only .gitkeep tracked)
+├── scripts/                     Init, verification, CI gates (incl. ui_integrity_check.py,
+│                                check_meta_contract.py)
+├── tests/                       Backend, API, enterprise-ops and security tests
 └── .github/workflows/           CI + nightly live checks
 ```
 
@@ -531,16 +586,23 @@ VANTAGE/
 - Admin posture endpoint and optional auth-gate middleware
 - Security headers and frontend/UI CI gates
 - Version-lock and test-suite hardening
+- Enterprise ops router: provider probes, audit log, Prometheus metrics
+- Audit-log viewer in Admin; live provider probes in Integrations
+- Labelled `/demo` sample workspace and shared first-run brand gates
+- Accessible command palette (roles, combobox, focus trap/restore)
+- In-app per-IP rate limiting (env-gated, disabled by default)
+- Monolith decomposition (Deliverables/Intake; analysis/website_scraper services)
+- OpenAPI type generation wired into the typed API client
+- Meta contract gate + frontend Vitest suite in CI
 
 **Next**
 
 - SSO / SAML / OIDC and enforced RBAC
 - Live Jira / Asana / Slack OAuth connectors
 - Entity-graph visualization
-- Audit-log viewer
-- Rate limiting and production auth hardening
 - Postgres + Celery scale-out
 - LLM cross-engine hallucination matrix
+- Redis-backed distributed rate limiting for multi-instance deploys
 
 Contributions: fork -> branch -> PR. The real-data-only rule is enforced by CI.
 

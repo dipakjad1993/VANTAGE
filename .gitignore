@@ -52,3 +52,11 @@ data/*.jsonl
 *.db-shm
 *.db-wal
 data/actions.json
+
+# Runtime state must never be committed. Only keep a placeholder.
+data/*
+!data/.gitkeep
+
+
+# Generated OpenAPI schema (regenerate with: cd frontend && npm run gen:types)
+frontend/openapi.json

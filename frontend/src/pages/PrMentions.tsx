@@ -4,6 +4,7 @@ import { PenTool, Link2, Mic, Radio, TrendingUp } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { safeGet, formatNumber } from '../lib/http';
 import { Card, CardHeader, DataState, EmptyState, FreshnessChip, KpiCard, LoadingBlock, PageHeader, Badge, DataTable } from '../components/ui';
+import { NoBrandState } from '../components/BrandGate';
 
 export default function PrMentions() {
   const { selectedBrand, selectedBrandId } = useApp();
@@ -24,7 +25,7 @@ export default function PrMentions() {
     return () => { live = false; };
   }, [selectedBrandId]);
 
-  if (!selectedBrand) return <><PageHeader eyebrow="PR & mentions" title="PR & Mentions" subtitle="Select a brand to view earned authority signals." /><EmptyState title="No brand selected" message="Run an analysis to inspect PR hooks and mentions." action={<Link to="/run" className="btn btn-primary">Run analysis</Link>} /></>;
+  if (!selectedBrand) return <><PageHeader eyebrow="PR & mentions" title="PR & Mentions" subtitle="Select a brand to view earned authority signals." /><NoBrandState icon={Radio} message="Run an analysis to surface PR hooks, unlinked citations, podcast/video mentions and source influence — each tied to a real URL." preview={['PR hooks', 'Unlinked citations', 'Source influence']} /></>;
 
   const sec = result?.sections ?? {};
   const hooks = sec.pr_hooks ?? {};

@@ -4,6 +4,7 @@ import { ListChecks, Plus, Download, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { apiUrl, deleteJson, getJson, patchJson, postJson, safeGet } from '../lib/http';
 import { Badge, Card, CardHeader, ConfirmDialog, DataState, EmptyState, KpiCard, LoadingBlock, PageHeader, Tabs } from '../components/ui';
+import { NoBrandState } from '../components/BrandGate';
 
 type Priority = 'P0' | 'P1' | 'P2';
 type Status = 'open' | 'in-progress' | 'done';
@@ -177,7 +178,7 @@ export default function ActionCenter() {
           <option value="slack">Slack digest</option>
         </select><button type="button" className="btn btn-primary" onClick={() => setShowNew(true)}><Plus size={15} /> New action</button></>}
       />
-      {!selectedBrand && <EmptyState title="No brand selected" message="Select a brand to manage its action queue." action={<Link to="/run" className="btn btn-primary">Run analysis</Link>} />}
+      {!selectedBrand && <NoBrandState icon={ListChecks} message="Select a brand to manage its action queue — every action is generated from a scored module and carries an owner, priority and evidence link." preview={['Open actions', 'P0 risk queue', 'Completion rate']} />}
       {selectedBrand && loading && <LoadingBlock label="Loading action queue…" />}
 
       {selectedBrand && !loading && (

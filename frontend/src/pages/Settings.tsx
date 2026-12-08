@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext';
 import { useSettings } from '../context/SettingsContext';
 import { useTheme } from '../context/ThemeContext';
 import { Badge, Card, CardHeader, DataState, EmptyState, PageHeader } from '../components/ui';
+import { MethodologyNote } from '../components/Footnote';
 
 export default function SettingsPage() {
   const { selectedBrand, meta, metaStatus, notify } = useApp();
@@ -62,7 +63,7 @@ export default function SettingsPage() {
               {ENGINES.map((engine) => <option key={engine.key} value={engine.key}>{engine.label}</option>)}
             </select>
           </label>
-          <p className="field-hint">Published 2026 research shows engines share only 3–17% of cited sources. A single blended view is a starting point, not the answer.</p>
+          <p className="field-hint">Engines rarely agree on cited sources. A single blended view is a starting point, not the answer — open a per-engine view for detail.</p>
           <label className="v-field" style={{ marginTop: 12 }}>
             <span>Freshness threshold (days)</span>
             <input
@@ -107,6 +108,12 @@ export default function SettingsPage() {
         {meta.search_chain
           ? <p className="v-muted" style={{ marginTop: 10 }}>{meta.search_chain}</p>
           : <DataState status="unavailable" title="Provider chain unavailable" message="The /meta endpoint did not respond. No fallback chain is presented as live." requires="GET /api/v1/meta" />}
+      </Card>
+
+      <Card>
+        <CardHeader title="Research & methodology" subtitle="How external claims are handled" icon={SettingsIcon} />
+        <p className="v-muted">External research is optional context, never a substitute for a measured signal. Any statistic shown in the product must carry a publisher, date and link; otherwise it is removed.</p>
+        <MethodologyNote />
       </Card>
 
       <Card>

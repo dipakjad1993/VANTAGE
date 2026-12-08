@@ -1,4 +1,4 @@
-@tailwind base;
+﻿@tailwind base;
 @tailwind components;
 @tailwind utilities;
 
@@ -888,9 +888,9 @@ th {
 }
 
 .tool-run-btn {
-  padding: 1rem 1.5rem !important;
-  font-size: 0.98rem !important;
-  border-radius: 16px !important;
+  padding: 1rem 1.5rem;
+  font-size: 0.98rem;
+  border-radius: 16px;
 }
 
 .tool-run-btn.cancel {
@@ -2270,10 +2270,10 @@ th {
   background: var(--bg-inset);
 }
 .deliverable-empty svg { flex-shrink: 0; color: var(--warning); margin-top: 2px; }
-.deliverable-note { font-size: 0.78rem !important; color: var(--text-muted) !important; }
+.deliverable-note { font-size: 0.78rem; color: var(--text-muted); }
 .deliverable-list { margin: 0.4rem 0 0; padding-left: 1.1rem; }
 .deliverable-list li { font-size: 0.84rem; line-height: 1.5; color: var(--text); margin: 0.25rem 0; }
-.deliverable-linkline { font-size: 0.82rem !important; }
+.deliverable-linkline { font-size: 0.82rem; }
 .deliverable-linkline em { color: var(--text-muted); font-style: normal; }
 .deliverable-code {
   display: block; margin: 0.6rem 0 0; padding: 0.8rem;
@@ -2799,7 +2799,7 @@ h1, h2, h3, h4, h5 {
 .v-state.bad { border-color: color-mix(in srgb, var(--danger) 30%, var(--border-color)); background: var(--danger-soft); }
 .v-state strong { color: var(--text-primary); display: block; margin-bottom: 0.1rem; }
 .v-state p { margin: 0; }
-.v-state-req { font-size: 0.74rem; margin-top: 0.2rem !important; }
+.v-state .v-state-req { font-size: 0.74rem; margin-top: 0.2rem; }
 .v-state-action { margin-top: 0.5rem; }
 .v-progress { height: 7px; border-radius: 999px; background: var(--bg-inset); overflow: hidden; }
 .v-progress-fill { height: 100%; border-radius: inherit; background: var(--gradient-brand); transition: width .35s ease; }
@@ -3070,3 +3070,27 @@ html[data-density='dense'] .v-table th { padding: var(--density-pad) 0.6rem; fon
   .intake-form-head, .intake-form-foot { flex-direction: column; align-items: stretch; }
 }
 
+
+/* --- P0 navigation/a11y additions --- */
+.global-search-trigger { cursor: pointer; text-align: left; padding: 0.48rem 0.7rem; min-width: 0; font: inherit; color: var(--text-secondary); }
+.global-search-placeholder { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 0.84rem; }
+.status-dot.warn { background: var(--warning); }
+.new-analysis-btn { white-space: nowrap; }
+.command-result { font: inherit; }
+.command-result:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+
+
+/* --- Footnotes / methodology --- */
+.v-footnote { position: relative; }
+.v-footnote sup { font-size: 0.62em; }
+.v-footnote sup a { color: var(--accent); text-decoration: none; }
+.v-footnote-note { display: none; }
+.v-footnote:focus-within .v-footnote-note, .v-footnote:hover .v-footnote-note { display: block; position: absolute; z-index: 40; left: 0; top: 100%; margin-top: 4px; width: min(320px, 70vw); padding: 0.5rem 0.6rem; background: var(--bg-card-solid); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: 0 12px 32px rgba(0,0,0,0.25); font-size: 0.72rem; color: var(--text-secondary); }
+.v-methodology { display: flex; gap: 0.4rem; align-items: flex-start; color: var(--text-muted); font-size: 0.78rem; }
+
+
+/* First-run brand gate: preview the KPIs a dashboard will fill after run 1 */
+.preview-kpis-label { margin: 1.1rem 0 0.5rem; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
+.preview-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.75rem; }
+.preview-kpi { opacity: 0.7; }
+.preview-kpi .v-kpi-value { color: var(--text-muted); }

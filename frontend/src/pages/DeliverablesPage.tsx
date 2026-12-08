@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext';
 import { getJson, safeGet } from '../lib/http';
 import Deliverables from './Deliverables';
 import { Badge, DataState, EmptyState, LoadingBlock, PageHeader } from '../components/ui';
+import { NoBrandState } from '../components/BrandGate';
 
 export default function DeliverablesPage() {
   const { selectedBrand, selectedBrandId } = useApp();
@@ -42,7 +43,7 @@ export default function DeliverablesPage() {
       />
       {runId && <p className="field-hint">Snapshot: <code>{runId.slice(0, 20)}</code> <Badge tone="info">Historical</Badge></p>}
       {error && <DataState status="error" title="Snapshot could not be loaded" message={error} requires="GET /api/v1/analysis/runs/{runId}" />}
-      {!selectedBrand && <EmptyState title="No brand selected" message="Select a brand to view its deliverables." action={<Link to="/run" className="btn btn-primary">Run analysis</Link>} />}
+      {!selectedBrand && <NoBrandState icon={FileText} message="Select a brand to open its client-ready deliverables. Every claim traces to a live source or an explicit gap." preview={['Executive summary', 'Module deep dives', 'Recommendations']} />}
       {selectedBrand && loading && <LoadingBlock label="Loading deliverables…" />}
       {selectedBrand && !loading && !result && !error && <EmptyState title="No deliverables yet" message="Run a full analysis to generate deliverables." action={<Link to="/run" className="btn btn-primary">Run analysis</Link>} />}
       {result && selectedBrand && (

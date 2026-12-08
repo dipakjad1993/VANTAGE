@@ -4,6 +4,7 @@ import { History, ArrowRight, GitCompareArrows } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { getJson, safeGet, formatValue } from '../lib/http';
 import { Badge, Card, CardHeader, DataState, DataTable, EmptyState, LoadingBlock, PageHeader } from '../components/ui';
+import { NoBrandState } from '../components/BrandGate';
 
 interface RunRecord {
   job_id?: string;
@@ -99,7 +100,7 @@ export default function Runs() {
         subtitle="Every analysis is a reproducible snapshot with config hash, provider chain, confidence and diff."
         actions={<Link to="/run" className="btn btn-primary">New run</Link>}
       />
-      {!selectedBrand && <EmptyState title="No brand selected" message="Select a brand to view its analysis history." action={<Link to="/run" className="btn btn-primary">Run analysis</Link>} />}
+      {!selectedBrand && <NoBrandState icon={History} message="Select a brand to view its immutable analysis history — each run stores its config hash, provider chain and diff." preview={['Snapshots', 'Score deltas', 'Provider chain']} />}
       {selectedBrand && loading && <LoadingBlock label="Loading runs…" />}
       {error && <DataState status="error" title="Snapshot could not be loaded" message={error} requires="GET /api/v1/analysis/runs/{runId}" />}
 

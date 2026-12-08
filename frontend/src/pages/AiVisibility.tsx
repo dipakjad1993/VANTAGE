@@ -3,6 +3,7 @@ import { Sparkles, Search, MessageSquareQuote, TrendingUp } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { safeGet, formatNumber } from '../lib/http';
 import { Card, CardHeader, DataState, EmptyState, FreshnessChip, KpiCard, LoadingBlock, PageHeader, DataTable, Badge, Tabs } from '../components/ui';
+import { NoBrandState } from '../components/BrandGate';
 import { Link } from 'react-router-dom';
 import { ENGINES } from '../config/app';
 import { useSettings } from '../context/SettingsContext';
@@ -36,7 +37,7 @@ export default function AiVisibility() {
     return () => { live = false; };
   }, [selectedBrandId]);
 
-  if (!selectedBrand) return <><PageHeader eyebrow="AI visibility" title="AI Visibility Command Center" subtitle="Select a brand to view AI citation and visibility signals." /><EmptyState title="No brand selected" message="Select a brand to inspect AI Overviews, citation readiness and share-of-model signals." action={<Link to="/run" className="btn btn-primary">Run analysis</Link>} /></>;
+  if (!selectedBrand) return <><PageHeader eyebrow="AI visibility" title="AI Visibility Command Center" subtitle="Select a brand to view AI citation and visibility signals." /><NoBrandState message="Pick a brand to inspect AI Overviews, citation readiness and share-of-model signals. No AI-visibility number is shown until a provider actually returns evidence." preview={['Share of model', 'Citation readiness', 'Prompt coverage']} /></>;
 
   const sec = result?.sections ?? {};
   const aiVis = sec.proxy_sov ?? sec.ai_visibility ?? {};
@@ -73,7 +74,7 @@ export default function AiVisibility() {
           <DataState
             status="info"
             title="Mentions are not citations"
-            message="An answer can name a brand without citing its website. Published 2026 research puts their overlap as low as 30% on Gemini — read the two KPIs separately."
+            message="An answer can name a brand without citing its website. Mentions and citations are distinct signals and diverge by engine — read the two KPIs separately."
           />
           <div className="kpi-grid">
             <KpiCard label="AIO / proxy citation" value={aio?.citation_rate != null ? `${formatNumber(aio.citation_rate)}%` : proxyRate != null ? `${formatNumber(Number(proxyRate) * 100)}%` : '\u2014'} sub={aio?.citation_rate != null ? 'AI Overview citations' : proxyRate != null ? 'SERP proxy share of model' : 'No AIO/provider data'} icon={Sparkles} tone="violet" />

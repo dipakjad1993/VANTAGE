@@ -10,6 +10,7 @@ import {
   Badge, Card, CardHeader, CopyButton, DataState, DataTable, EmptyState, FreshnessChip,
   KpiCard, LoadingBlock, PageHeader, Tabs,
 } from '../components/ui';
+import { NoBrandState } from '../components/BrandGate';
 
 export default function EntityGraph() {
   const { selectedBrand, selectedBrandId } = useApp();
@@ -38,7 +39,7 @@ export default function EntityGraph() {
     return () => { live = false; };
   }, [selectedBrandId]);
 
-  if (!selectedBrand) return <><PageHeader eyebrow="Entity & knowledge graph" title="Entity Graph Explorer" subtitle="Select a brand to inspect entity consensus and graph connectivity." /><EmptyState title="No brand selected" message="Register a brand to inspect Wikidata, sameAs links and author authority." action={<Link to="/run" className="btn btn-primary">Run analysis</Link>} /></>;
+  if (!selectedBrand) return <><PageHeader eyebrow="Entity & knowledge graph" title="Entity Graph Explorer" subtitle="Select a brand to inspect entity consensus and graph connectivity." /><NoBrandState icon={Network} message="Register a brand to inspect Wikidata QIDs, sameAs links and author authority. Unresolved entities stay explicitly unresolved — never guessed." preview={['Entity confidence', 'sameAs links', 'Author authority']} /></>;
 
   const sec = (result?.sections ?? {}) as Record<string, ModuleSection>;
   const kg = sec.kg_arbitrage ?? sec.kg_ops ?? sec.knowledge_graph ?? {};

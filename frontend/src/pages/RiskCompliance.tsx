@@ -4,6 +4,7 @@ import { ShieldAlert, Link2Off, Scale, Bot, Fingerprint } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { safeGet, formatNumber } from '../lib/http';
 import { Card, CardHeader, DataState, EmptyState, KpiCard, LoadingBlock, PageHeader, Badge } from '../components/ui';
+import { NoBrandState } from '../components/BrandGate';
 
 export default function RiskCompliance() {
   const { selectedBrand, selectedBrandId } = useApp();
@@ -17,7 +18,7 @@ export default function RiskCompliance() {
     return () => { live = false; };
   }, [selectedBrandId]);
 
-  if (!selectedBrand) return <><PageHeader eyebrow="Risk & compliance" title="Risk & Compliance" subtitle="Select a brand to inspect off-page risk." /><EmptyState title="No brand selected" message="Run an analysis to populate risk modules." action={<Link to="/run" className="btn btn-primary">Run analysis</Link>} /></>;
+  if (!selectedBrand) return <><PageHeader eyebrow="Risk & compliance" title="Risk & Compliance" subtitle="Select a brand to inspect off-page risk." /><NoBrandState icon={ShieldAlert} message="Run an analysis to populate link-poisoning, negative-SEO, FTC/compliance, bot-governance and RAG-defense modules. Unknown risk is reported as unknown, never as safe." preview={['Toxic links', 'Compliance flags', 'Bot governance']} /></>;
 
   const sec = result?.sections ?? {};
   const toxic = sec.link_poisoning ?? sec.pbn_detector ?? {};
@@ -51,7 +52,7 @@ export default function RiskCompliance() {
               <DataState
                 status="unavailable"
                 title="Citation integrity not measured in this run"
-                message="Published 2026 research found 11% of ~98,000 atomic claims in AI Overviews unsupported by their cited pages, and that one polluted page can shift up to 27% of recommendations. VANTAGE reports the gap instead of estimating it."
+                message="Unsupported claims and poisoned-source exposure are common failure modes in AI answers. VANTAGE reports the measured gap for your entity instead of estimating it."
                 requires="RAG hallucination / cache-poisoning modules"
               />
             ) : (

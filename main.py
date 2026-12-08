@@ -28,6 +28,7 @@ from backend.api import (
     aio_tracker, zero_click, transcript_pipeline, llms_audit,
     sentiment, source_influence, cwv, billing,
     link_intersect, reviews_local, scheduled_reports, geo_lift, actions,
+    enterprise,
 )
 
 
@@ -109,6 +110,23 @@ async def auth_gate(request: Request, call_next):
 
 
 @app.middleware("http")
+async def rate_limit_gate(request: Request, call_next):
+    """Optional per-IP rate limit (RATE_LIMIT_ENABLED=true). No-op by default."""
+    from backend.services.rate_limit import check
+
+    if request.url.path.startswith("/api/v1/"):
+        client = request.client.host if request.client else "unknown"
+        allowed, retry_after = check(f"{client}:{request.method}")
+        if not allowed:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Rate limit exceeded. Retry later."},
+                headers={"Retry-After": str(retry_after)},
+            )
+    return await call_next(request)
+
+
+@app.middleware("http")
 async def security_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
@@ -184,6 +202,7 @@ app.include_router(reviews_local.router, prefix="/api/v1/reviews-local", tags=["
 app.include_router(scheduled_reports.router, prefix="/api/v1/scheduled-reports", tags=["Scheduled Reports & Webhooks"])
 app.include_router(geo_lift.router, prefix="/api/v1/geo-lift", tags=["Princeton GEO Lift (Stats/Quotes/Citations)"])
 app.include_router(actions.router, prefix="/api/v1/actions", tags=["Action Center"])
+app.include_router(enterprise.router, prefix="/api/v1/enterprise", tags=["Enterprise Ops"])
 
 FRONTEND_DIST = Path(__file__).resolve().parent / "frontend" / "dist"
 SPA_HEADERS = {
@@ -191,11 +210,6 @@ SPA_HEADERS = {
     "Pragma": "no-cache",
     "Expires": "0",
 }
-
-
-def _serve_legacy_static() -> bool:
-    """Legacy static/index.html is deprecated. Emergency flag only."""
-    return os.environ.get("SERVE_LEGACY_STATIC", "false").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def _product_meta() -> dict:
@@ -257,7 +271,7 @@ async def admin_posture():
     }
 
 
-@app.get("/", response_class=None)
+@app.get("/")
 async def root(request: Request):
     """Serve the SPA when bundled; otherwise return API info (never 500).
 
@@ -267,10 +281,6 @@ async def root(request: Request):
     index_path = FRONTEND_DIST / "index.html"
     if index_path.is_file():
         return FileResponse(index_path, headers=SPA_HEADERS)
-    if _serve_legacy_static():
-        static_fallback = Path(__file__).resolve().parent / "static" / "index.html"
-        if static_fallback.is_file():
-            return FileResponse(static_fallback, headers=SPA_HEADERS)
     from fastapi.responses import JSONResponse
     return JSONResponse({
         "name": settings.APP_NAME,
@@ -280,7 +290,6 @@ async def root(request: Request):
         "docs": "/docs",
         "health": "/health",
         "analysis": "/api/v1/analysis/run",
-        "legacy_static": "disabled (set SERVE_LEGACY_STATIC=true to enable emergency fallback)",
     })
 
 
@@ -303,10 +312,6 @@ async def serve_frontend(full_path: str):
     index_path = FRONTEND_DIST / "index.html"
     if index_path.is_file():
         return FileResponse(index_path, headers=SPA_HEADERS)
-    if _serve_legacy_static():
-        static_fallback = Path(__file__).resolve().parent / "static" / "index.html"
-        if static_fallback.is_file():
-            return FileResponse(static_fallback, headers=SPA_HEADERS)
     raise HTTPException(status_code=404, detail="Not found (UI not bundled in this image; API is operational — see /docs)")
 
 

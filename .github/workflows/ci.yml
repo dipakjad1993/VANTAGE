@@ -27,6 +27,8 @@ jobs:
         run: python scripts/py311_fstring_scan.py
       - name: Version-lock gate (README == settings == frontend/package.json)
         run: python scripts/check_version_lock.py
+      - name: Meta contract gate (backend identity == frontend fallback)
+        run: python scripts/check_meta_contract.py
       - name: "Unit tests (tests/ only; manual scripts excluded)"
         run: pytest -q -k "not live" tests/
   frontend:
@@ -46,3 +48,5 @@ jobs:
         run: npx tsc -p tsconfig.json --noEmit
       - name: Production build
         run: npm run build
+      - name: Unit tests (navigation/stage contract)
+        run: npm test

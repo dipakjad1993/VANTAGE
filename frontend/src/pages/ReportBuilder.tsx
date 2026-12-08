@@ -6,7 +6,8 @@ import { freshnessLabel, type AnalysisResult } from '../config/evidence';
 import { useApp } from '../context/AppContext';
 import { useSettings } from '../context/SettingsContext';
 import { apiUrl, postJson, safeGet, formatValue } from '../lib/http';
-import { Badge, Card, CardHeader, DataState, EmptyState, FreshnessChip, PageHeader } from '../components/ui';
+import { Badge, Card, CardHeader, DataState, FreshnessChip, PageHeader } from '../components/ui';
+import { NoBrandState } from '../components/BrandGate';
 
 interface ThemeMap { [key: string]: { brand: string; accent: string; header_bg: string } }
 
@@ -39,7 +40,7 @@ export default function ReportBuilder() {
     });
   }, [selectedBrand]);
 
-  if (!selectedBrand) return <><PageHeader eyebrow="Reports" title="Report Builder" subtitle="Build client-ready exports and scheduled deliveries." /><EmptyState title="No brand selected" message="Select a brand to build reports." action={<Link to="/run" className="btn btn-primary">Run analysis</Link>} /></>;
+  if (!selectedBrand) return <><PageHeader eyebrow="Reports" title="Report Builder" subtitle="Build client-ready exports and scheduled deliveries." /><NoBrandState icon={FileText} message="Select a brand to build PDF/CSV/JSON exports and schedule deliveries. Exports only ever contain the latest verified run." preview={['Latest run', 'Export formats', 'Scheduled delivery']} /></>;
 
   const webhookValid = !webhook || /^https:\/\//i.test(webhook);
 
@@ -85,7 +86,14 @@ export default function ReportBuilder() {
         eyebrow="Reports"
         title={<>Report <span className="gradient-text">Builder</span></>}
         subtitle={`${brandLabel} · every export is generated from the latest verified run.`}
+        actions={<Link to="/deliverables" className="btn btn-ghost"><Eye size={15} /> Open deliverables</Link>}
       />
+
+      <div className="v-tabs" role="tablist" aria-label="Reports sections">
+        <span className="v-tab active" role="tab" aria-selected="true">Builder</span>
+        <Link className="v-tab" role="tab" aria-selected="false" to="/deliverables">Deliverables</Link>
+        <a className="v-tab" role="tab" aria-selected="false" href="#scheduled-reports">Schedule</a>
+      </div>
 
       <div className="overview-grid">
         <Card>
@@ -118,6 +126,7 @@ export default function ReportBuilder() {
         </Card>
       </div>
 
+      <div id="scheduled-reports" />
       <div className="overview-grid">
         <Card>
           <CardHeader title="Scheduled delivery" subtitle="Daily PDF posted to webhook or Slack" icon={CalendarClock} />

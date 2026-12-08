@@ -62,8 +62,7 @@ export default function Overview() {
 
   const summary = result?.summary ?? {};
   const sections = (result?.sections ?? {}) as Record<string, ModuleSection>;
-  const overall = typeof summary.overall_score === 'number' ? summary.overall_score : null;
-  const completed = result?.completed_at || result?.started_at || null;
+  const overall = typeof summary.overall_score === 'number' ? summary.overall_score : null;  const completed = result?.completed_at || result?.started_at || null;
   const freshness = freshnessLabel(completed);
   const sectionCount = Object.keys(sections).length || APP.sections;
 
@@ -123,6 +122,9 @@ export default function Overview() {
     };
   }, [sections]);
 
+  // Above-the-fold "so what": the three most urgent items an exec should see first.
+  const topFixes = (risks.length > 0 ? risks : wins).slice(0, 3);
+
   if (!selectedBrand) {
     return (
       <>
@@ -134,8 +136,13 @@ export default function Overview() {
         <Card>
           <EmptyState
             title="No brand selected"
-            message="Register your brand entity, run an analysis, then every dashboard in VANTAGE will populate with live, verified data."
-            action={<Link to="/run" className="btn btn-primary">Register a brand &amp; run analysis</Link>}
+            message="Register your brand entity, run an analysis, then every dashboard in VANTAGE will populate with live, verified data. Want to look around first?"
+            action={
+              <div className="quick-actions" style={{ justifyContent: 'center' }}>
+                <Link to="/run" className="btn btn-primary">Register a brand &amp; run analysis</Link>
+                <Link to="/demo" className="btn btn-ghost">Explore a sample run</Link>
+              </div>
+            }
           />
         </Card>
       </>
@@ -241,12 +248,34 @@ export default function Overview() {
             </div>
           </section>
 
+          {topFixes.length > 0 && (
+            <Card className="top-fixes-card">
+              <CardHeader
+                title="3 things to fix this week"
+                subtitle={risks.length > 0 ? 'Lowest-scoring signals in this run — open the evidence behind each one' : 'Highest-confidence signals to protect and expand'}
+                icon={ShieldAlert}
+                actions={<Link to="/actions" className="btn btn-ghost">Open Action Center <ArrowRight size={14} /></Link>}
+              />
+              <div className="priority-list">
+                {topFixes.map((fix) => (
+                  <Link key={fix.key} to={`/modules/${fix.key}`} className="priority-row">
+                    <div>
+                      <strong>{fix.key.replace(/_/g, ' ')}</strong>
+                      <p>{fix.text}</p>
+                    </div>
+                    <Badge tone={risks.length > 0 ? 'bad' : 'good'}>{fix.valueLabel}</Badge>
+                  </Link>
+                ))}
+              </div>
+            </Card>
+          )}
+
           <div className="overview-grid">
             <Card>
               <CardHeader title="Mentions vs citations" subtitle="Two different forms of visibility" icon={Sparkles} />
               <p className="v-muted">
-                An AI answer can mention a brand without citing its website. In 2026 published research, the overlap can be as low as
-                30% on Gemini. Track the two separately.
+                An AI answer can mention a brand without citing its website. Mentions and citations diverge sharply across engines,
+                so track the two separately — never assume a mention is a citation.
               </p>
               <div className="delta-list">
                 <div className="delta-row">
@@ -275,7 +304,7 @@ export default function Overview() {
                 <DataState
                   status="unavailable"
                   title="Per-engine divergence not measured"
-                  message="Published 2026 studies put cross-engine source overlap at 3–17%. VANTAGE will show your own divergence once per-engine snapshots are stored."
+                  message="Cross-engine source overlap is low and volatile. VANTAGE will show your own divergence once per-engine snapshots are stored."
                   requires="AIO tracker per-engine snapshots"
                   action={<Link to="/integrations" className="btn btn-ghost">Provider status</Link>}
                 />

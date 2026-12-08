@@ -11,6 +11,7 @@ import { EmptyState, PageHeader, Skeleton } from './components/ui';
 
 const Overview = lazy(() => import('./pages/Overview'));
 const RunPage = lazy(() => import('./pages/RunPage'));
+const Demo = lazy(() => import('./pages/Demo'));
 const AiVisibility = lazy(() => import('./pages/AiVisibility'));
 const EntityGraph = lazy(() => import('./pages/EntityGraph'));
 const PrMentions = lazy(() => import('./pages/PrMentions'));
@@ -73,6 +74,7 @@ export default function App() {
                       <Route path="/app/*" element={<AppAlias />} />
                       <Route path="/overview" element={<Protected><Overview /></Protected>} />
                       <Route path="/run" element={<Protected><RunPage /></Protected>} />
+                      <Route path="/demo" element={<Demo />} />
                       <Route path="/ai-visibility" element={<Protected><AiVisibility /></Protected>} />
                       <Route path="/entity" element={<Protected><EntityGraph /></Protected>} />
                       <Route path="/pr-mentions" element={<Protected><PrMentions /></Protected>} />

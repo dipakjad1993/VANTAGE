@@ -7,7 +7,7 @@ export const APP = {
   coreModules: 35,
   extendedModules: 7,
   sections: 42,
-  routers: 50,
+  routers: 51,
   tagline: 'Entity-first off-page intelligence across search, AI answers, PR, knowledge graphs and risk.',
   rule: 'Real data only. Nothing is fabricated.',
 } as const;
@@ -48,11 +48,13 @@ export const DENSITIES: Array<{ key: Density; label: string }> = [
   { key: 'dense', label: 'Dense' },
 ];
 
+// One verb per stage, one destination per stage. Children highlight their
+// parent via prefix match in AppShell so a module/run detail never loses place.
 export const WORKFLOW_STEPS = [
-  { key: 'audit', label: 'Audit', to: '/run' },
-  { key: 'evidence', label: 'Evidence', to: '/modules' },
-  { key: 'action', label: 'Action', to: '/actions' },
-  { key: 'export', label: 'Export', to: '/reports' },
+  { key: 'analyze', label: 'Analyze', to: '/run', match: ['/run'] },
+  { key: 'evidence', label: 'Evidence', to: '/modules', match: ['/modules', '/runs', '/ai-visibility', '/entity', '/pr-mentions', '/risk', '/technical'] },
+  { key: 'act', label: 'Act', to: '/actions', match: ['/actions'] },
+  { key: 'report', label: 'Report', to: '/reports', match: ['/reports', '/deliverables'] },
 ] as const;
 
 export const NAV_SECTIONS: Array<{
@@ -80,10 +82,8 @@ export const NAV_SECTIONS: Array<{
   {
     label: 'Workflow',
     items: [
-      { to: '/run', label: 'New Analysis', icon: 'Play', hint: 'Intake, autofill, governance and a full run' },
       { to: '/actions', label: 'Action Center', icon: 'ListChecks', hint: 'Assign, track and close recommendations' },
-      { to: '/reports', label: 'Report Builder', icon: 'FileText', hint: 'PDF, CSV, JSON and scheduled delivery' },
-      { to: '/deliverables', label: 'Deliverables', icon: 'FileText', hint: 'Board-ready deliverable set from the latest run' },
+      { to: '/reports', label: 'Reports', icon: 'FileText', hint: 'Preview, deliverables, PDF/CSV/JSON and scheduled delivery' },
     ],
   },
   {
@@ -99,6 +99,22 @@ export const NAV_SECTIONS: Array<{
 export const ROUTE_LABELS: Record<string, string> = Object.fromEntries(
   NAV_SECTIONS.flatMap((s) => s.items.map((i) => [i.to, i.label])),
 );
+
+/** Which workflow stage a path belongs to (parent-prefix aware). */
+export function stageForPath(pathname: string): string | null {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  for (const step of WORKFLOW_STEPS) {
+    if (step.match.some((base) => clean === base || clean.startsWith(`${base}/`))) return step.key;
+  }
+  return null;
+}
+
+/** Clear-the-blank-space copy used by the shared onboarding surface. */
+export const ONBOARDING = {
+  title: 'No brand selected',
+  message: 'Register a brand entity, run one analysis, then every dashboard in VANTAGE populates with live, source-verified data.',
+  cta: 'Register a brand & run analysis',
+} as const;
 
 export const DEFAULT_BRAND_KEY = 'vantage-brand-id';
 export const THEME_KEY = 'vantage-theme';
