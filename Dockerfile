@@ -18,10 +18,9 @@ RUN pip install --no-cache-dir -r requirements-base.txt
 COPY backend ./backend
 COPY config ./config
 COPY scripts ./scripts
-COPY static ./static
 COPY main.py ./
 COPY mcp_server.py ./
-# SPA bundle built above (API serves it; static/ stays as fallback)
+# SPA bundle built above; the API serves it from frontend/dist.
 COPY --from=frontend /build/dist ./frontend/dist
 RUN mkdir -p /app/data && chown -R appuser:appuser /app
 USER appuser

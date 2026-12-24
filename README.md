@@ -98,7 +98,6 @@ VANTAGE is a full-stack, entity-first off-page SEO and AI visibility platform. I
 - Analysis progress now carries `job_id`, `message`, computed `percent`, `total_modules` and `module_index`; extended modules are enriched with the same evidence contract and real ok/unavailable/error counts.
 - Composite scores are normalized to 0-100 with a `score_normalization_note`; percent units are applied only to `_pct`/`_percent` fields, and zero-source runs are capped at 0.5 confidence with an explicit limitation.
 - Added security headers: CSP, HSTS over HTTPS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` and `Cross-Origin-Opener-Policy`.
-- Legacy static fallback is gated behind `SERVE_LEGACY_STATIC` and disabled by default.
 
 ### Enterprise ops, demo and accessibility (audit implementation)
 
@@ -112,7 +111,7 @@ VANTAGE is a full-stack, entity-first off-page SEO and AI visibility platform. I
 - Split frontend monoliths: `Deliverables.tsx` and `IntakeForm.tsx` are thin orchestrators over `pages/deliverables/*` and `pages/intake/*` (public imports unchanged).
 - Split backend monoliths: `analysis.py` delegates to `services/deliverables_builder.py` + `services/analysis_export.py`; `website_scraper.py` keeps the router/model and imports `services/website_scraper_core.py`.
 - Added OpenAPI type generation: `npm run gen:types` writes `openapi.json` + `src/types/openapi.d.ts`, wired through `lib/typed.ts` (`PathResponse`).
-- Repo hygiene: runtime `data/*` and the legacy `static/` tree are untracked; `data/.gitkeep` is kept. Added `favicon.svg` + OG/Twitter meta; removed dead deps (`react-window`, `date-fns`, `clsx`).
+- Repo hygiene: runtime `data/*` is untracked; `data/.gitkeep` is kept. The Docker image builds the SPA from `frontend/dist`, so no legacy `static/` directory is required.
 - Fixed `/` so OpenAPI generation works (no `response_class=None`).
 
 ### CI and release quality
@@ -317,7 +316,7 @@ cd ..
 python main.py
 ```
 
-The FastAPI app serves the built SPA from `frontend/dist` when present. The legacy static fallback is disabled unless `SERVE_LEGACY_STATIC=true`.
+The FastAPI app serves the built SPA from `frontend/dist` when present. The Docker image builds that directory in a Node stage and does not require a legacy `static/` directory.
 
 ---
 
@@ -347,7 +346,6 @@ Missing keys never break the app; the related module reports `unavailable` with 
 | `FRONTEND_ORIGINS` | `*` | Restrict to known origins |
 | `REQUIRE_AUTH` | `false` | Set `true` to enforce JWT on protected writes |
 | `CREDENTIALS_FERNET_KEY` | empty | Required for credential-vault writes |
-| `SERVE_LEGACY_STATIC` | `false` | Keep disabled when the SPA build is present |
 | `RATE_LIMIT_ENABLED` | `false` | Set `true` to enable in-app per-IP limiting (`RATE_LIMIT_WINDOW_SECONDS`, `RATE_LIMIT_MAX_REQUESTS`) |
 
 Generate a vault key:
@@ -445,7 +443,6 @@ Implemented in the application:
 - Security headers on application responses
 - API docs excluded from CSP so Swagger/ReDoc remain usable
 - CORS origin configuration through `FRONTEND_ORIGINS`
-- Legacy static fallback gated and disabled by default
 - Optional in-app per-IP rate limiting (`RATE_LIMIT_ENABLED=true`; window/max configurable)
 - Live provider reachability probes that never transmit credentials
 
@@ -528,7 +525,6 @@ The repository includes `Dockerfile` and `render.yaml`.
 - Persistent disk: mount at `/app/data`
 - Required production env: `SECRET_KEY`, `FRONTEND_ORIGINS`
 - Recommended: `REQUIRE_AUTH=true`, `CREDENTIALS_FERNET_KEY`
-- Keep `SERVE_LEGACY_STATIC=false`
 
 Existing deployment: https://complete-off-page-seo.onrender.com/
 
