@@ -69,12 +69,6 @@ export const CHECKBOX_GROUPS: { key: 'sources' | 'tactics'; title: string; optio
   },
 ];
 
-export const AI_ENGINE_OPTIONS = [
-  { v: 'perplexity', l: 'Perplexity' },
-  { v: 'chatgpt', l: 'ChatGPT / OpenAI Search' },
-  { v: 'gemini', l: 'Google Gemini / AI Overviews' },
-];
-
 export const LISTENING_OPTIONS = [
   { v: 'podcast_transcripts', l: 'Podcast transcripts (Whisper-vector monitor)' },
   { v: 'youtube_transcripts', l: 'YouTube transcripts' },

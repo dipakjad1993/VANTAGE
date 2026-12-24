@@ -2,9 +2,9 @@
 
 **Verified Authority & Narrative Tracking for AI-Generated Entities**
 
-**Live API:** https://complete-off-page-seo.onrender.com/ | **API docs:** https://complete-off-page-seo.onrender.com/docs | **Health:** https://complete-off-page-seo.onrender.com/health
+**Deployment status:** The hosted URL is intentionally not presented as live without a current automated availability check.
 
-**v2026.4.1** | **42 sections** | **35 core + 7 extended modules** | **51 API routers** | **Real data only**
+**v2026.4.1** | **42 sections** | **35 core + 7 extended modules** | **52 API routers** | **Real data only**
 
 VANTAGE is a full-stack, entity-first off-page SEO and AI visibility platform. It audits how search engines, LLMs, RAG systems, newsrooms, knowledge graphs and AI answer engines perceive, cite and trust a brand - and turns those findings into owned, evidence-backed work.
 
@@ -18,7 +18,7 @@ VANTAGE is a full-stack, entity-first off-page SEO and AI visibility platform. I
 2. [Why VANTAGE](#why-vantage)
 3. [Product Surfaces](#product-surfaces)
 4. [The 42 Sections](#the-42-sections)
-5. [Real-World Audit - The Hindu](#real-world-audit---the-hindu)
+5. [Archived Real-World Audit - The Hindu](#archived-real-world-audit---the-hindu)
 6. [Architecture](#architecture)
 7. [Quick Start](#quick-start)
 8. [Configuration](#configuration)
@@ -94,7 +94,11 @@ VANTAGE is a full-stack, entity-first off-page SEO and AI visibility platform. I
 - Unified product identity under VANTAGE and version `2026.4.1`.
 - Added `/api/v1/meta` with name, version, section count, router count, search chain and product rule.
 - Added `/api/v1/admin/posture` returning auth/RBAC, CORS, vault and version posture as JSON.
-- Added an `auth_gate` middleware that enforces JWT on mutating `/api/v1/*` calls when `REQUIRE_AUTH=true` (admin role for admin/billing routes, else analyst); a no-op in local mode.
+- Added production fail-closed auth with OIDC/JWKS validation and tenant-scoped authorization.
+- Added tenant tables and tenant IDs on brands, with tenant-scoped brand, intake, analysis, draft and scheduled-report access.
+- Added PostgreSQL pool configuration, Alembic migration support, Redis queue/cancellation adapters, and a separate worker entry point.
+- Added local/S3 object storage for analysis snapshots and a Redis-backed rate-limit backend.
+- Added explicit `/live` and `/ready` endpoints and optional OpenTelemetry tracing.
 - Analysis progress now carries `job_id`, `message`, computed `percent`, `total_modules` and `module_index`; extended modules are enriched with the same evidence contract and real ok/unavailable/error counts.
 - Composite scores are normalized to 0-100 with a `score_normalization_note`; percent units are applied only to `_pct`/`_percent` fields, and zero-source runs are capped at 0.5 confidence with an explicit limitation.
 - Added security headers: CSP, HSTS over HTTPS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` and `Cross-Origin-Opener-Policy`.
@@ -127,8 +131,12 @@ VANTAGE is a full-stack, entity-first off-page SEO and AI visibility platform. I
   - Frontend strict TypeScript check
   - Frontend production build
   - Frontend unit tests (Vitest)
+  - Frontend WCAG 2.2 AA browser test
+  - Python dependency audit and Bandit SAST
+  - npm audit and CycloneDX SBOM
+  - Secret scanning, container scanning and baseline DAST
 - Version lock now validates `2026.4.1` across `README.md`, `config/settings.py` and `frontend/package.json`.
-- Action Center and security-header regression tests added.
+- Action Center, security-header, tenant-isolation, credential-vault, OIDC, cache-provenance, source-verification and storage regression tests added.
 
 ---
 
@@ -233,9 +241,9 @@ Each module returns `ok` or `unavailable`, plus assessment, metrics, verified so
 
 ---
 
-## Real-World Audit - The Hindu
+## Archived Real-World Audit - The Hindu
 
-**14 Sep 2026 (v2026.3):** 42 sections, **39 ok / 3 honest-unavailable / 0 errors**, Entity Authority **68.3 (B)**, snapshot and diff preserved.
+**Archived 14 Sep 2026 sample (v2026.3):** 42 sections, **39 ok / 3 honest-unavailable / 0 errors**, Entity Authority **68.3 (B)**, snapshot and diff preserved. This is a historical sample, not a current live deployment claim.
 
 Verified URL examples: `thehindu.com/llms.txt`, `thehindu.com/sitemap.xml`, `enewspapers.co.in`, `youtube.com/c/TheHinduOfficial`, Wikidata `Q926175` (87.5% triple coverage, 44 sitelinks).
 
@@ -247,7 +255,7 @@ The screenshot gallery under `docs/screenshots/` captures the original live audi
 
 ```mermaid
 flowchart LR
-  UI[React SPA<br/>routed VANTAGE shell] -->|/api/v1/*| API[FastAPI<br/>51 routers]
+  UI[React SPA<br/>routed VANTAGE shell] -->|/api/v1/*| API[FastAPI<br/>52 routers]
   API --> MOD[42 guarded sections<br/>35 core + 7 extended]
   MOD --> SRC[Search chain<br/>SerpAPI -> cache -> Brave -> Bing -> ddgs]
   SRC --> FREE[News, Wikipedia, Wikidata, GitHub, HN, Stack Exchange, iTunes, RDAP]
@@ -344,9 +352,13 @@ Missing keys never break the app; the related module reports `unavailable` with 
 | --- | --- | --- |
 | `SECRET_KEY` | `change-me-in-production` | Set a strong 16+ char secret |
 | `FRONTEND_ORIGINS` | `*` | Restrict to known origins |
-| `REQUIRE_AUTH` | `false` | Set `true` to enforce JWT on protected writes |
+| `DEPLOYMENT_MODE` | `local` | Set `production` to fail closed for all protected API calls |
+| `REQUIRE_AUTH` | `false` | Explicitly set `true` in non-local deployments |
 | `CREDENTIALS_FERNET_KEY` | empty | Required for credential-vault writes |
 | `RATE_LIMIT_ENABLED` | `false` | Set `true` to enable in-app per-IP limiting (`RATE_LIMIT_WINDOW_SECONDS`, `RATE_LIMIT_MAX_REQUESTS`) |
+| `OIDC_ISSUER` / `OIDC_AUDIENCE` / `OIDC_JWKS_URL` | empty | Configure provider-signed access token validation |
+| `JOB_QUEUE_BACKEND` | `memory` | Use `redis` with a separate worker for durable jobs |
+| `STORAGE_BACKEND` | `local` | Use `s3` with `S3_BUCKET` and `S3_PREFIX` |
 
 Generate a vault key:
 
@@ -360,8 +372,8 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 | --- | --- |
 | Entity schema | KG MID, Wikidata ID, Crunchbase, Wikipedia, messaging, taxonomy, categories, seed keywords |
 | Spokesperson matrix | Bio, credentials, expertise, quotes, socials, KG MID / Wikidata ID, department, SME flag |
-| Technical APIs | GSC file + `sc-domain:` property, GA4 ID, bot-crawl API, link-graph providers |
-| Listening streams | News, search, forums, podcasts, video, transcripts, AI engines |
+| Technical APIs | `sc-domain:` property, GA4 ID, bot-crawl API, link-graph providers |
+| Listening streams | News, search, forums, podcasts, video and transcripts |
 | Governance | Risk tolerance, tactics, blocked domains/topics, max outreach/day, FTC/SEC rules |
 
 Autofill accepts any live URL and deep-crawls home, sitemap, about/team/author pages, then enriches with Wikidata/Wikipedia, bylines, TF-IDF keywords and competitors. Every field remains editable.
@@ -436,14 +448,20 @@ GET /api/v1/enterprise/metrics                  # Prometheus text exposition
 Implemented in the application:
 
 - JWT utilities and role hierarchy: `viewer < analyst < manager < admin`
-- Optional auth enforcement through `REQUIRE_AUTH`
+- Production fail-closed auth through `DEPLOYMENT_MODE=production`
+- OIDC/JWKS access-token validation with issuer/audience checks
+- Tenant-scoped brand, intake, analysis, draft and scheduled-report access
 - Fernet-encrypted credential vault for provider keys
 - Default-secret guards for credential writes and tenant mutation
 - Audit logging for sensitive actions, including Action Center changes
 - Security headers on application responses
 - API docs excluded from CSP so Swagger/ReDoc remain usable
 - CORS origin configuration through `FRONTEND_ORIGINS`
-- Optional in-app per-IP rate limiting (`RATE_LIMIT_ENABLED=true`; window/max configurable)
+- Redis-backed queue, cancellation and per-IP rate-limit adapters
+- PostgreSQL/Alembic configuration and tenant-isolation migration
+- Local/S3 object-storage adapter for analysis snapshots
+- Explicit `/live` and `/ready` endpoints
+- WCAG 2.2 AA browser automation, SBOM, SAST, secret, container and DAST gates
 - Live provider reachability probes that never transmit credentials
 
 Recommended for production:
@@ -500,7 +518,7 @@ npm run build
 npm test
 ```
 
-Current local status: **31 passed, 3 deselected** (backend) and **14 passed** (frontend). The deselected tests are the live-network suite, reserved for nightly runs.
+Current local status: **41 passed, 4 deselected** (backend) and **14 passed** (frontend). The deselected tests are the live-network suite, reserved for nightly runs.
 
 CI (`.github/workflows/ci.yml`) runs:
 
@@ -513,6 +531,15 @@ CI (`.github/workflows/ci.yml`) runs:
 - Vite production build
 - Frontend unit tests (Vitest)
 
+Security CI (`.github/workflows/security.yml`) runs:
+
+- Python dependency audit and Bandit SAST
+- npm audit and CycloneDX SBOM generation
+- Gitleaks secret scanning
+- Trivy container scanning
+- OWASP ZAP baseline DAST
+- Playwright WCAG 2.2 AA automated checks
+
 ---
 
 ## Deployment
@@ -521,14 +548,17 @@ CI (`.github/workflows/ci.yml`) runs:
 
 The repository includes `Dockerfile` and `render.yaml`.
 
-- Health check: `/health`
-- Persistent disk: mount at `/app/data`
-- Required production env: `SECRET_KEY`, `FRONTEND_ORIGINS`
-- Recommended: `REQUIRE_AUTH=true`, `CREDENTIALS_FERNET_KEY`
+- Liveness check: `/live`
+- Readiness check: `/ready`
+- PostgreSQL primary database
+- Redis queue and rate-limit backend
+- Separate worker service for durable analysis jobs
+- S3-compatible object storage is optional for snapshots
+- Required production env: `DEPLOYMENT_MODE=production`, `SECRET_KEY`, `FRONTEND_ORIGINS`, `OIDC_*`
+- Required credential vault key: `CREDENTIALS_FERNET_KEY`
+- The README does not claim a hosted URL is live unless an automated availability check confirms it.
 
-Existing deployment: https://complete-off-page-seo.onrender.com/
-
-To deploy the new routed UI, rebuild the frontend and redeploy the container.
+The Docker Compose stack runs the web app, worker, PostgreSQL and Redis. The Render blueprint provisions the web app, worker, Redis and PostgreSQL.
 
 ### Data and artifacts
 
@@ -539,7 +569,7 @@ The following are runtime-generated and gitignored (only `data/.gitkeep` is trac
 - `data/analysis_progress/`
 - `data/actions.json`
 - `data/audit_log.jsonl`
-- `data/api_credentials.json`, `data/brand_configs*.json`
+- `data/brand_configs*.json`
 - `data/credentials.vault`
 - `frontend/openapi.json` (regenerate with `npm run gen:types`)
 - logs and temporary files
@@ -553,6 +583,7 @@ VANTAGE/
 ├── main.py                      FastAPI app, metadata, security headers, SPA serving
 ├── mcp_server.py                MCP server entry point
 ├── Dockerfile / render.yaml      Deployment
+├── alembic.ini / alembic/        PostgreSQL/SQLite migrations
 ├── config/
 │   ├── settings.py              App/version/provider configuration
 │   └── .env.example             Environment template
@@ -560,7 +591,9 @@ VANTAGE/
 │   ├── modules/                 35 core + 7 extended modules
 │   ├── api/                     Analysis, intake, scraper, actions, enterprise ops + P0 routers
 │   └── services/                Search, governance, entity, verification, vault,
-│                                rate_limit, deliverables_builder, analysis_export,
+│                                rate_limit, job_queue, storage, readiness,
+│                                telemetry, source_verification, network,
+│                                deliverables_builder, analysis_export,
 │                                website_scraper_core
 ├── frontend/
 │   ├── src/
@@ -577,15 +610,18 @@ VANTAGE/
 │   │   ├── types/               OpenAPI-generated schema types (openapi.d.ts, api.ts)
 │   │   └── services/api.ts      Analysis and intake API calls (fetch-based)
 │   ├── public/favicon.svg       Favicon + OG/Twitter meta
+│   ├── public/sw.js             Offline report and asset cache
+│   ├── tests/a11y.spec.ts       Playwright WCAG 2.2 AA test
 │   ├── openapi.json             Generated API schema (npm run gen:types)
 │   ├── package.json
 │   ├── vitest.config.ts
 │   └── vite.config.ts
 ├── data/                        Runtime snapshots and vault (only .gitkeep tracked)
-├── scripts/                     Init, verification, CI gates (incl. ui_integrity_check.py,
-│                                check_meta_contract.py)
+├── scripts/
+│   ├── job_worker.py            Durable Redis analysis worker
+│   └── init, verification and CI gates
 ├── tests/                       Backend, API, enterprise-ops and security tests
-└── .github/workflows/           CI + nightly live checks
+└── .github/workflows/           CI, security and nightly live checks
 ```
 
 ---

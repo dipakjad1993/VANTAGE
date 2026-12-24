@@ -51,9 +51,12 @@ def vault_load() -> dict:
 def vault_save(data: dict) -> None:
     os.makedirs(os.path.dirname(VAULT_PATH) or ".", exist_ok=True)
     token = _fernet().encrypt(json.dumps(data).encode())
-    with open(VAULT_PATH, "wb") as f:
+    tmp_path = f"{VAULT_PATH}.tmp"
+    with open(tmp_path, "wb") as f:
         f.write(token)
-
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp_path, VAULT_PATH)
 
 def vault_status() -> dict:
     data = vault_load()

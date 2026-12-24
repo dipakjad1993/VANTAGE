@@ -5,18 +5,26 @@ import os
 CORE_MODULES = 35
 EXTENDED_MODULES = 7
 ENTERPRISE_SECTIONS = CORE_MODULES + EXTENDED_MODULES
-ROUTER_COUNT = 51
+ROUTER_COUNT = 52
 
 
 class Settings(BaseSettings):
     APP_NAME: str = "VANTAGE - Entity-First Off-Page Intelligence"
     APP_VERSION: str = "2026.4.1"
     DEBUG: bool = False
+    DEPLOYMENT_MODE: str = "local"
 
     # Postgres optional: DATABASE_URL=postgresql+psycopg2://user:pass@host:5432/db
     # SQLite dev default (WAL). File layer migrates to DB+S3 when DATABASE_URL is Postgres.
     DATABASE_URL: str = "sqlite:///./offpage_seo.db"
+    DB_POOL_SIZE: int = 10
+    DB_MAX_OVERFLOW: int = 20
     REDIS_URL: str = "redis://localhost:6379/0"
+    STORAGE_BACKEND: str = "local"
+    S3_BUCKET: Optional[str] = None
+    S3_PREFIX: str = "vantage"
+    OTEL_EXPORTER_OTLP_ENDPOINT: Optional[str] = None
+    OTEL_SERVICE_NAME: str = "vantage-api"
     # APScheduler is the default job runner; Celery/Redis kept optional for scale-out.
     USE_CELERY: bool = False
 
@@ -45,6 +53,9 @@ class Settings(BaseSettings):
     BING_SEARCH_API_KEY: Optional[str] = None
     CREDENTIALS_FERNET_KEY: Optional[str] = None
     REQUIRE_AUTH: bool = False
+    OIDC_ISSUER: Optional[str] = None
+    OIDC_AUDIENCE: Optional[str] = None
+    OIDC_JWKS_URL: Optional[str] = None
     SEARCH_CACHE_TTL_DAYS: int = 7
     
     CLOUDFLARE_API_TOKEN: Optional[str] = None
@@ -117,5 +128,9 @@ class Settings(BaseSettings):
         if not self.is_production_secret:
             return "SECRET_KEY is default. Generate one and set SECRET_KEY in .env for production."
         return None
+
+    @property
+    def production_mode(self) -> bool:
+        return self.DEPLOYMENT_MODE.strip().lower() in {"production", "prod", "enterprise"}
 
 settings = Settings()

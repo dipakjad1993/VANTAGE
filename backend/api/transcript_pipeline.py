@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-"""Transcript-first pipeline — YouTube + TikTok + Spotify (P0, r=0.737).
+"""Transcript-first pipeline — YouTube + TikTok + Spotify.
 
-YouTube is the single strongest AI-visibility correlator (Ahrefs r=0.737) and
-Reddit the most-cited UGC; transcript-first evidence is how AI actually cites
-video/podcast. Pipeline:
+Transcript-first evidence helps explain how AI systems can cite video/podcast
+content. Pipeline:
 
 - YouTube: timedtext caption probe + youtube-transcript-api when installed (no fake
   transcripts) → structured citable fix per video.

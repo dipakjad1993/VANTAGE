@@ -7,9 +7,6 @@ export default function TechnicalSection({ value, set }: Pick<SectionProps, 'val
     <section className="intake-section">
       <h3 className="intake-section-title">2 · Technical &amp; Performance APIs</h3>
       <div className="intake-grid">
-        <F label="GSC credentials file" hint="Path to service-account JSON. Tracks Brand Search Volume + referral paths.">
-          <I value={value.gscFile} onChange={(e) => set('gscFile', e.target.value)} placeholder="/path/to/gsc-service-account.json" />
-        </F>
         <F label="GSC property" hint="Search Console property, e.g. sc-domain:example.com. Enables real branded-query volume.">
           <I value={value.gscProperty} onChange={(e) => set('gscProperty', e.target.value)} placeholder="sc-domain:example.com" />
         </F>

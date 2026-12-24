@@ -35,18 +35,12 @@ export interface IntakeState {
   spokes: Spokesperson[];
   competitors: CompetitorInput[];
   // B. Technical & Performance APIs
-  gscFile: string;
   gscProperty: string;
   ga4Id: string;
   botCrawlApi: string;
-  ahrefs: string;
-  majestic: string;
-  mozId: string;
-  mozSecret: string;
   linkProviders: string[];
   // C. Real-Time Web & Social Listening Streams
   sources: string[];
-  aiEngines: string[];
   listeningStreams: string[];
   // D. Governance & Guardrail Parameters
   riskLevel: string;
@@ -55,9 +49,6 @@ export interface IntakeState {
   blockedDomains: string;
   blockedTopics: string;
   maxOutreach: number;
-  compName: string;
-  compType: string;
-  compContent: string;
 }
 
 export const emptyIntake = (): IntakeState => ({
@@ -74,17 +65,11 @@ export const emptyIntake = (): IntakeState => ({
   keywords: '',
   spokes: [{ name: '', title: '', bio: '', credentials: '', expertise: '', linkedin: '', twitter: '', quotes: '', kgMid: '', wikidataId: '', isSme: false, department: '' }],
   competitors: [{ name: '', domain: '', wikidata_id: '' }],
-  gscFile: '',
   gscProperty: '',
   ga4Id: '',
   botCrawlApi: '',
-  ahrefs: '',
-  majestic: '',
-  mozId: '',
-  mozSecret: '',
   linkProviders: [],
   sources: ['news', 'indpub', 'medium', 'substack', 'reddit', 'twitter', 'youtube', 'podcasts', 'stackoverflow', 'github', 'quora', 'trustpilot', 'g2', 'linkedin'],
-  aiEngines: ['perplexity', 'chatgpt', 'gemini'],
   listeningStreams: ['podcast_transcripts', 'youtube_transcripts', 'news_rss', 'reddit_stream'],
   riskLevel: 'enterprise_safe',
   riskScore: 10,
@@ -92,7 +77,4 @@ export const emptyIntake = (): IntakeState => ({
   blockedDomains: '',
   blockedTopics: '',
   maxOutreach: 10,
-  compName: '',
-  compType: 'restricted_keywords',
-  compContent: '',
 });

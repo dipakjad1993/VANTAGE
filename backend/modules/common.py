@@ -61,8 +61,8 @@ def load_configs():
 
 def load_credentials():
     try:
-        with open("data/api_credentials.json", encoding="utf-8", errors="replace") as f:
-            return json.load(f)
+        from backend.services.credential_vault import vault_load
+        return vault_load()
     except Exception:
         return {}
 

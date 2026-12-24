@@ -32,6 +32,24 @@ def check(key: str) -> tuple[bool, int]:
         return True, 0
     window = _window()
     maximum = _max_requests()
+    if os.environ.get("RATE_LIMIT_BACKEND", "memory").strip().lower() == "redis":
+        try:
+            import redis
+
+            client = redis.Redis.from_url(
+                os.environ.get("REDIS_URL", "redis://localhost:6379/0"),
+                decode_responses=True,
+            )
+            redis_key = f"vantage:rate:{key}"
+            with client.pipeline(transaction=True) as pipe:
+                pipe.incr(redis_key)
+                pipe.expire(redis_key, window)
+                count, _ = pipe.execute()
+            if count > maximum:
+                return False, window
+            return True, 0
+        except Exception:
+            return False, window
     now = time.monotonic()
     bucket = _buckets[key]
     cutoff = now - window

@@ -19,3 +19,11 @@ def test_docs_are_not_csp_blocked():
     response = client.get("/docs")
     assert response.status_code == 200
     assert "content-security-policy" not in response.headers
+
+
+def test_liveness_and_readiness_endpoints():
+    client = TestClient(app)
+    assert client.get("/live").status_code == 200
+    ready = client.get("/ready")
+    assert ready.status_code in {200, 503}
+    assert ready.json()["status"] in {"ready", "not_ready"}

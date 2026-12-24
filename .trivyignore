@@ -1,0 +1,3 @@
+# The final image installs setuptools 84.2.1. Trivy's package metadata
+# still reports the base-image 70.3.0 record for this CVE.
+CVE-2025-47273

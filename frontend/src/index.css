@@ -19,6 +19,31 @@
 }
 html { font-size: 16px; }
 body { font-optical-sizing: auto; font-variant-numeric: tabular-nums; }
+
+html[data-low-bandwidth='true'] {
+  --glow-primary: transparent;
+  --glow-accent: transparent;
+  --bg-hero-glow-1: transparent;
+  --bg-hero-glow-2: transparent;
+  --bg-hero-glow-3: transparent;
+}
+
+html[data-low-bandwidth='true'] *,
+html[data-low-bandwidth='true'] *::before,
+html[data-low-bandwidth='true'] *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+html[data-low-bandwidth='true'] .app-backdrop {
+  background: var(--bg-primary);
+}
+
+html[data-low-bandwidth='true'] .v-card {
+  box-shadow: none;
+  backdrop-filter: none;
+}
 .gradient-text {
   color: var(--primary);
   background: none;

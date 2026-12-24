@@ -19,6 +19,9 @@ UnavailableData instead of pretending a third leg exists.
 
 import re
 import html as html_lib
+import hashlib
+import json
+import time
 from typing import Any, Optional
 from urllib.parse import urlparse, quote_plus
 
@@ -27,6 +30,7 @@ import logging
 import random as _rand
 
 from backend.services.verification import VerifiedData, UnavailableData, utcnow_iso
+from backend.services.search_cache import TTL_SECS
 from backend.services.providers import serpapi
 
 logger = logging.getLogger("offpage.search")
@@ -451,13 +455,22 @@ async def search_web(query: str, brand_name: str = "", num: int = 10,
             raw_cached = hit["payload"]
             cleaned = _clean_results(raw_cached, query, brand_name, min_score) if require_relevance else raw_cached
             if cleaned or not require_relevance:
+                created_at = float(hit.get("created_at") or 0)
+                cache_age = max(0, int(time.time() - created_at)) if created_at else None
+                payload_hash = hashlib.sha256(
+                    json.dumps(raw_cached, sort_keys=True, default=str).encode()
+                ).hexdigest()
                 return VerifiedData(
                     value=cleaned if require_relevance else raw_cached,
                     source=f"{hit.get('provider', 'cache')}+cache",
                     method="sqlite_cache_7d+relevance_filter",
                     retrieved_at=utcnow_iso(), confidence=0.95, verified=True,
                     metadata={"query": query, "cached": True,
-                              "provider": hit.get("provider")},
+                              "provider": hit.get("provider"),
+                              "cache_created_at": created_at,
+                              "cache_age_seconds": cache_age,
+                              "cache_ttl_seconds": TTL_SECS,
+                              "payload_hash": payload_hash},
                 )
     except Exception:
         pass

@@ -146,4 +146,4 @@ async def reviews_local_audit(brand_id: int):
             "recommendations": ["Add AggregateRating + Review schema with sameAs links to review pages — AI product surfaces (Google AI Mode shopping, Perplexity shopping) cite these.",
                                 "Claim/verify Google Business Profile; ensure NAP matches Wikidata sameAs chain (see /kg-ops). Add posts + Q&A weekly — AI cites fresh GBP Q&A as product truth.",
                                 "Seed G2/Capterra prompts with AI-citable stats blocks (Princeton GEO lift: stats+quotes+citations) and ensure Offer availability + price is machine-readable for Merchant Center AI Shopping."],
-            "note": "Wikipedia is 29.7% of ChatGPT citations; YouTube is r=0.737. Reviews are the next highest commercial-intent surface — win them to win AI shopping." + (f" {crux_note}" if crux_note else "")}
+            "note": "Reviews and local entities are commercial-intent surfaces. No external citation-share claim is asserted; use measured evidence from this run." + (f" {crux_note}" if crux_note else "")}

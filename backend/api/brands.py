@@ -6,6 +6,7 @@ from typing import List, Optional
 from pydantic import BaseModel
 
 from backend.core.database import get_db
+from backend.api.auth import tenant_context
 from backend.models.models import (
     Brand, Executive, Competitor, BrandMention, Backlink, Campaign,
     Alert, KnowledgeGraphTriple, RAGCitation, VectorDistance,
@@ -41,12 +42,16 @@ class BrandResponse(BaseModel):
 
 
 @router.post("/", response_model=BrandResponse)
-def create_brand(brand_data: BrandCreate, db: Session = Depends(get_db)):
-    existing = db.query(Brand).filter(Brand.domain == brand_data.domain).first()
+def create_brand(brand_data: BrandCreate, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    tenant_id = context.tenant_id
+    existing = db.query(Brand).filter(
+        Brand.domain == brand_data.domain,
+        Brand.tenant_id == tenant_id,
+    ).first()
     if existing:
         raise HTTPException(status_code=400, detail="Brand with this domain already exists")
     
-    brand = Brand(**brand_data.model_dump())
+    brand = Brand(**brand_data.model_dump(), tenant_id=tenant_id)
     db.add(brand)
     db.commit()
     db.refresh(brand)
@@ -54,14 +59,14 @@ def create_brand(brand_data: BrandCreate, db: Session = Depends(get_db)):
 
 
 @router.get("/", response_model=List[BrandResponse])
-def list_brands(skip: int = 0, limit: int = 50, db: Session = Depends(get_db)):
-    brands = db.query(Brand).offset(skip).limit(limit).all()
+def list_brands(skip: int = 0, limit: int = 50, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    brands = db.query(Brand).filter(Brand.tenant_id == context.tenant_id).offset(skip).limit(limit).all()
     return brands
 
 
 @router.get("/{brand_id}")
-def get_brand(brand_id: int, db: Session = Depends(get_db)):
-    brand = db.query(Brand).filter(Brand.id == brand_id).first()
+def get_brand(brand_id: int, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    brand = db.query(Brand).filter(Brand.id == brand_id, Brand.tenant_id == context.tenant_id).first()
     if not brand:
         raise HTTPException(status_code=404, detail="Brand not found")
     
@@ -82,8 +87,11 @@ def get_brand(brand_id: int, db: Session = Depends(get_db)):
 
 
 @router.put("/{brand_id}")
-def update_brand(brand_id: int, brand_data: BrandCreate, db: Session = Depends(get_db)):
-    brand = db.query(Brand).filter(Brand.id == brand_id).first()
+def update_brand(brand_id: int, brand_data: BrandCreate, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    brand = db.query(Brand).filter(
+        Brand.id == brand_id,
+        Brand.tenant_id == context.tenant_id,
+    ).first()
     if not brand:
         raise HTTPException(status_code=404, detail="Brand not found")
     
@@ -96,8 +104,11 @@ def update_brand(brand_id: int, brand_data: BrandCreate, db: Session = Depends(g
 
 
 @router.delete("/{brand_id}")
-def delete_brand(brand_id: int, db: Session = Depends(get_db)):
-    brand = db.query(Brand).filter(Brand.id == brand_id).first()
+def delete_brand(brand_id: int, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    brand = db.query(Brand).filter(
+        Brand.id == brand_id,
+        Brand.tenant_id == context.tenant_id,
+    ).first()
     if not brand:
         raise HTTPException(status_code=404, detail="Brand not found")
     
@@ -107,24 +118,33 @@ def delete_brand(brand_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/{brand_id}/executives")
-def list_executives(brand_id: int, db: Session = Depends(get_db)):
-    brand = db.query(Brand).filter(Brand.id == brand_id).first()
+def list_executives(brand_id: int, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    brand = db.query(Brand).filter(
+        Brand.id == brand_id,
+        Brand.tenant_id == context.tenant_id,
+    ).first()
     if not brand:
         raise HTTPException(status_code=404, detail="Brand not found")
     return brand.executives
 
 
 @router.get("/{brand_id}/competitors")
-def list_competitors(brand_id: int, db: Session = Depends(get_db)):
-    brand = db.query(Brand).filter(Brand.id == brand_id).first()
+def list_competitors(brand_id: int, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    brand = db.query(Brand).filter(
+        Brand.id == brand_id,
+        Brand.tenant_id == context.tenant_id,
+    ).first()
     if not brand:
         raise HTTPException(status_code=404, detail="Brand not found")
     return brand.competitors
 
 
 @router.get("/{brand_id}/overview")
-def brand_overview(brand_id: int, db: Session = Depends(get_db)):
-    brand = db.query(Brand).filter(Brand.id == brand_id).first()
+def brand_overview(brand_id: int, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    brand = db.query(Brand).filter(
+        Brand.id == brand_id,
+        Brand.tenant_id == context.tenant_id,
+    ).first()
     if not brand:
         raise HTTPException(status_code=404, detail="Brand not found")
     

@@ -39,6 +39,11 @@ async def lifespan(app: FastAPI):
         init_db()
     except Exception as e:
         print(f"[startup] DB init warning: {e}")
+    try:
+        from backend.services.telemetry import configure_telemetry
+        app.state.tracer = configure_telemetry()
+    except Exception as e:
+        print(f"[startup] telemetry skipped: {e}")
     # Warn when running with default SECRET_KEY; enforce for credential vault + billing.
     try:
         w = settings.secret_warning()
@@ -84,18 +89,47 @@ app.add_middleware(
 
 
 @app.middleware("http")
+async def telemetry_gate(request: Request, call_next):
+    tracer = getattr(app.state, "tracer", None)
+    if tracer is None:
+        return await call_next(request)
+    with tracer.start_as_current_span(
+        "http.request",
+        attributes={
+            "http.method": request.method,
+            "http.route": request.url.path,
+        },
+    ) as span:
+        response = await call_next(request)
+        span.set_attribute("http.status_code", response.status_code)
+        return response
+
+
+@app.middleware("http")
 async def auth_gate(request: Request, call_next):
     """Enforce JWT on mutating API calls when REQUIRE_AUTH=true.
 
     Read-only endpoints stay open so public health/status checks keep working.
     Admin and billing writes require the admin role; other writes require analyst.
     """
-    from backend.api.auth import auth_required, require_role, verify_token
+    from backend.api.auth import (
+        auth_required,
+        require_role,
+        request_tenant_authorized,
+        verify_token,
+    )
 
-    if not auth_required() or request.method in {"GET", "HEAD", "OPTIONS"}:
+    if not auth_required():
         return await call_next(request)
     path = request.url.path
     if not path.startswith("/api/v1/"):
+        return await call_next(request)
+    public_paths = {
+        "/api/v1/meta",
+        "/api/v1/billing/plans",
+        "/api/v1/auth/config",
+    }
+    if path in public_paths:
         return await call_next(request)
     authorization = request.headers.get("authorization", "")
     token = authorization[7:].strip() if authorization.lower().startswith("bearer ") else ""
@@ -105,6 +139,8 @@ async def auth_gate(request: Request, call_next):
     needed = "admin" if (path.startswith("/api/v1/admin/") or path.startswith("/api/v1/billing/")) else "analyst"
     if not require_role(payload, needed):
         return JSONResponse(status_code=403, content={"detail": f"Role '{needed}' or higher required"})
+    if not request_tenant_authorized(request, payload):
+        return JSONResponse(status_code=403, content={"detail": "Tenant access denied"})
     request.state.claims = payload
     return await call_next(request)
 
@@ -203,6 +239,7 @@ app.include_router(scheduled_reports.router, prefix="/api/v1/scheduled-reports",
 app.include_router(geo_lift.router, prefix="/api/v1/geo-lift", tags=["Princeton GEO Lift (Stats/Quotes/Citations)"])
 app.include_router(actions.router, prefix="/api/v1/actions", tags=["Action Center"])
 app.include_router(enterprise.router, prefix="/api/v1/enterprise", tags=["Enterprise Ops"])
+app.include_router(auth_api.router, prefix="/api/v1/auth", tags=["Authentication"])
 
 FRONTEND_DIST = Path(__file__).resolve().parent / "frontend" / "dist"
 SPA_HEADERS = {
@@ -243,6 +280,20 @@ async def product_meta():
 @app.get("/health")
 async def health_check():
     return {"status": "healthy", "timestamp": datetime.utcnow().isoformat()}
+
+
+@app.get("/live")
+async def liveness_check():
+    return {"status": "alive", "timestamp": datetime.utcnow().isoformat()}
+
+
+@app.get("/ready")
+async def readiness_check():
+    from backend.services.readiness import readiness_report
+
+    report = readiness_report()
+    status_code = 200 if report["status"] == "ready" else 503
+    return JSONResponse(status_code=status_code, content=report)
 
 
 @app.get("/api/v1/provider-status", include_in_schema=False)
@@ -317,4 +368,9 @@ async def serve_frontend(full_path: str):
 
 if __name__ == "__main__":
     _port = int(os.environ.get("PORT", "8000"))
-    uvicorn.run("main:app", host="0.0.0.0", port=_port, reload=True)
+    uvicorn.run(
+        "main:app",
+        host=os.environ.get("UVICORN_HOST", "0.0.0.0"),  # nosec B104 - container default
+        port=_port,
+        reload=True,
+    )

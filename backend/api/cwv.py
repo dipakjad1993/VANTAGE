@@ -25,8 +25,8 @@ async def cwv_audit(brand_id: int):
     if not domain:
         return {"status": "unavailable", "reason": "No domain."}
     import os
-    crux = {"status": "unavailable", "reason": "Set GOOGLE_API_KEY for live CrUX field data (free tier INP/CLS/LCP) — no lab fake. Lab-only scores have ~0 AI-citation lift; field data is what correlates.",
-            "lab_note": "Lab probe (Lighthouse) alone does NOT predict AI citations; CrUX field INP/CLS does."}
+    crux = {"status": "unavailable", "reason": "Set GOOGLE_API_KEY for live CrUX field data (INP/CLS/LCP).",
+            "lab_note": "Lab probes are not field evidence. No external causal lift claim is asserted."}
     key = os.environ.get("GOOGLE_API_KEY", "")
     if key:
         try:
@@ -57,7 +57,7 @@ async def cwv_audit(brand_id: int):
                     except Exception:
                         pass
                     crux = {"status": "ok", "field": field, "cwv_pass": cwv_pass,
-                            "zero_click_loss_model": "If INP/CLS fail: -15 to -25% organic traffic exposure (Bain) as AI Overviews dominate 48% queries; fix field before GEO push."}
+                            "zero_click_loss_model": "No causal traffic or citation lift estimate is asserted. Use observed field metrics and your own before/after measurements."}
                 else:
                     crux = {"status": "unavailable", "reason": f"CrUX {r.status_code} — {r.text[:200]}",
                             "lab_note": "CrUX origin not found or quota — use PageSpeed Insights CrUX field separately; lab Lighthouse alone is not a proxy."}

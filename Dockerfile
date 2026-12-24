@@ -14,7 +14,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
     && rm -rf /var/lib/apt/lists/* \
     && useradd -m -u 10001 appuser
 COPY requirements-base.txt ./
-RUN pip install --no-cache-dir -r requirements-base.txt
+RUN python -m pip uninstall -y setuptools wheel jaraco.context || true
+RUN python -m pip install --no-cache-dir --upgrade pip \
+    && python -m pip install --no-cache-dir setuptools==84.2.1 wheel==0.48.0 jaraco.context==6.1.2 \
+    && pip install --no-cache-dir -r requirements-base.txt
 COPY backend ./backend
 COPY config ./config
 COPY scripts ./scripts
@@ -26,6 +29,6 @@ RUN mkdir -p /app/data && chown -R appuser:appuser /app
 USER appuser
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:${PORT:-8000}/health || exit 1
+    CMD curl -fsS http://127.0.0.1:${PORT:-8000}/ready || exit 1
 # Render/Docker pass $PORT; default 8000 for local docker run
 CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}"]

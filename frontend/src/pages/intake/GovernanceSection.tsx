@@ -39,22 +39,6 @@ export default function GovernanceSection({ value, set, toggle }: Pick<SectionPr
           <I value={value.blockedTopics} onChange={(e) => set('blockedTopics', e.target.value)} />
         </F>
       </div>
-      <div className="intake-grid">
-        <F label="Compliance rule name">
-          <I value={value.compName} onChange={(e) => set('compName', e.target.value)} placeholder="Rule name" />
-        </F>
-        <F label="Compliance rule type">
-          <select value={value.compType} onChange={(e) => set('compType', e.target.value)}>
-            <option value="restricted_keywords">Restricted keywords</option>
-            <option value="unreleased_features">Unreleased features / roadmap</option>
-            <option value="forward_looking">Forward-looking statements</option>
-            <option value="ftc_disclosure">FTC disclosure</option>
-          </select>
-        </F>
-        <F label="Compliance rule content" hint="FTC/SEC guardrail checked before any automated outreach text.">
-          <TA value={value.compContent} onChange={(e) => set('compContent', e.target.value)} placeholder="Comma-separated restricted terms or entities" />
-        </F>
-      </div>
     </section>
   );
 }

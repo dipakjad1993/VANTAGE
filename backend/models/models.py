@@ -27,10 +27,33 @@ class AlertSeverity(str, enum.Enum):
     CRITICAL = "critical"
 
 
+class Tenant(Base):
+    __tablename__ = "tenants"
+
+    id = Column(String(128), primary_key=True)
+    name = Column(String(255), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class TenantMembership(Base):
+    __tablename__ = "tenant_memberships"
+
+    id = Column(Integer, primary_key=True, index=True)
+    tenant_id = Column(String(128), ForeignKey("tenants.id"), nullable=False, index=True)
+    user_id = Column(String(255), nullable=False, index=True)
+    role = Column(String(50), nullable=False, default="viewer")
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "user_id", name="uq_tenant_member"),
+    )
+
+
 class Brand(Base):
     __tablename__ = "brands"
 
     id = Column(Integer, primary_key=True, index=True)
+    tenant_id = Column(String(128), ForeignKey("tenants.id"), nullable=False, default="local", index=True)
     name = Column(String(255), nullable=False, index=True)
     domain = Column(String(500), nullable=False)
     kg_mid = Column(String(255))

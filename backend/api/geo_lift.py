@@ -18,8 +18,8 @@ GET /geo-lift/audit/{brand_id} — for each citing page (from aio_tracker v2 + t
 POST /geo-lift/record {brand_id, url, stats_block, quote_block, citations} — optional manual
   override for CMS-tagged pages (stores in data/geo_lift/{brand_id}.jsonl).
 
-The output is the case study every CMO pays for: "Pages with 2+ Princeton factors
-cited 3.1x more in Perplexity vs control."
+The output is a measured before/after observation. It does not assert an external
+lift claim unless a cited study and sample are attached.
 """
 
 from fastapi import APIRouter
@@ -109,7 +109,7 @@ async def geo_lift_audit(brand_id: int):
         pass
 
     # Princeton lift: cited pages with 2+ factors vs 0 factors
-    lift_note = "Control vs treatment: pages with stats+quote+citations lift vs pages without — Princeton GEO reports +30-40% citation lift for stats+quotes."
+    lift_note = "Observed factor counts only. No external citation-lift claim is asserted; calculate lift only from your own before/after data."
     per_url_lift = []
     for r in results:
         score = int(r.get("stats_block_present")) + int(r.get("quote_block_present")) + (1 if r.get("citations_count", 0) >= 3 else 0)

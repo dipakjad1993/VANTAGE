@@ -31,8 +31,20 @@ from backend.modules.risk import (  # noqa: F401
 )
 from backend.modules.registry import MODULE_TIMEOUTS  # noqa: F401
 from backend.modules.base import run_module_guarded  # noqa: F401
+from backend.api.auth import tenant_context
+from backend.services import job_queue, storage
 
 router = APIRouter()
+
+
+def _require_brand_tenant(db: Session, brand_id: int, context) -> Brand:
+    brand = db.query(Brand).filter(
+        Brand.id == brand_id,
+        Brand.tenant_id == context.tenant_id,
+    ).first()
+    if not brand:
+        raise HTTPException(status_code=404, detail="Brand not found")
+    return brand
 
 
 def stamp_evidence_contract(section: dict, key: str) -> dict:
@@ -86,7 +98,12 @@ class AnalysisRequest(BaseModel):
     analysis_type: str = "full"
 
 
-async def run_full_analysis(brand_id: int, db: Session, job_id: str | None = None):
+async def run_full_analysis(
+    brand_id: int,
+    db: Session,
+    job_id: str | None = None,
+    cancel_check=None,
+):
     brand = db.query(Brand).filter(Brand.id == brand_id).first()
     if not brand:
         return {"error": "Brand not found"}
@@ -247,7 +264,7 @@ async def run_full_analysis(brand_id: int, db: Session, job_id: str | None = Non
 
         BATCH_SIZE = 14
         for i in range(0, len(features), BATCH_SIZE):
-            if brand_id in _cancelled_brands:
+            if brand_id in _cancelled_brands or (cancel_check and cancel_check()):
                 _update_progress(brand_id, status="cancelled", message="Analysis cancelled by the workspace")
                 return {"status": "cancelled", "brand_id": brand_id, "job_id": job_id}
             batch = features[i:i + BATCH_SIZE]
@@ -335,7 +352,20 @@ async def run_full_analysis(brand_id: int, db: Session, job_id: str | None = Non
                             src_seen.add(u)
             except Exception:
                 pass
-        section["sources"] = [{"url": u, "domain": extract_domain(u)} for u in verified_srcs[:20]]
+        source_rows = []
+        try:
+            from backend.services.source_verification import verify_source
+            for u in verified_srcs[:5]:
+                verified = await verify_source(client, u, brand_name, brand_domain)
+                if verified.get("verified"):
+                    source_rows.append({
+                        "url": u,
+                        "domain": extract_domain(u),
+                        **verified,
+                    })
+        except Exception:
+            source_rows = []
+        section["sources"] = source_rows
 
         # 2. Key findings: every measured number + counted list signals (up to 12).
         #    Nothing is graded on invented thresholds — values are reported raw.
@@ -732,22 +762,19 @@ async def run_full_analysis(brand_id: int, db: Session, job_id: str | None = Non
     _latest = f"data/analysis_results/{brand_id}_latest.json"
     # v2026.3 run-over-run snapshots: archive previous latest before overwrite (cap 10).
     try:
-        if os.path.exists(_latest):
+        if storage.exists(_latest):
             import shutil as _sh
             _snap_dir = f"data/run_snapshots/{brand_id}"
             os.makedirs(_snap_dir, exist_ok=True)
             _stamp = (results.get("completed_at") or _now_utc()).replace(":", "-")
-            _sh.copy(_latest, os.path.join(_snap_dir, f"{_stamp}.json"))
-            _snaps = sorted(os.listdir(_snap_dir))
+            _old = storage.get_json(_latest)
+            storage.put_json(os.path.join(_snap_dir, f"{_stamp}.json"), _old)
+            _snaps = sorted(storage.list_keys(_snap_dir))
             for _old in _snaps[:-10]:
-                try:
-                    os.remove(os.path.join(_snap_dir, _old))
-                except Exception:
-                    pass
+                storage.delete(_old)
     except Exception:
         pass
-    with open(_latest, "w", encoding="utf-8") as f:
-        json.dump(results, f, indent=2, default=str, ensure_ascii=True)
+    storage.put_json(_latest, results)
 
     # v2026.3 regression alerts: KG drop / error spike vs previous snapshot -> webhooks.
     try:
@@ -778,16 +805,14 @@ async def run_full_analysis(brand_id: int, db: Session, job_id: str | None = Non
 
 
 @router.post("/run")
-async def run_analysis(req: AnalysisRequest, db: Session = Depends(get_db)):
+async def run_analysis(req: AnalysisRequest, db: Session = Depends(get_db), context=Depends(tenant_context)):
     """Blocking run — deprecated. Prefer POST /run-async (non-blocking, poll /progress/{brand_id}).
 
     Blocking 60-180s holds a Render/worker connection and can hit proxy timeouts.
     This endpoint is kept for scripts/CI only; UI must use /run-async.
     """
     from fastapi.responses import JSONResponse
-    brand = db.query(Brand).filter(Brand.id == req.brand_id).first()
-    if not brand:
-        raise HTTPException(status_code=404, detail="Brand not found")
+    _require_brand_tenant(db, req.brand_id, context)
     results = await run_full_analysis(req.brand_id, db)
     if "error" in results:
         raise HTTPException(status_code=400, detail=results["error"])
@@ -819,8 +844,10 @@ async def _run_job(job_id: str, brand_id: int):
         status = "cancelled" if results.get("status") == "cancelled" else "completed"
         _jobs[job_id].update({"status": status, "completed_at": _now_utc(),
                               "overall_score": (results.get("summary") or {}).get("overall_score")})
+        job_queue.set_job(job_id, _jobs[job_id])
     except Exception as e:  # noqa: BLE001
         _jobs[job_id].update({"status": "failed", "completed_at": _now_utc(), "error": str(e)[:500]})
+        job_queue.set_job(job_id, _jobs[job_id])
         try:
             _update_progress(brand_id, status="failed")
         except Exception:
@@ -833,31 +860,34 @@ async def _run_job(job_id: str, brand_id: int):
 
 
 @router.post("/run-async")
-async def run_analysis_async(req: AnalysisRequest, db: Session = Depends(get_db)):
-    brand = db.query(Brand).filter(Brand.id == req.brand_id).first()
-    if not brand:
-        raise HTTPException(status_code=404, detail="Brand not found")
+async def run_analysis_async(req: AnalysisRequest, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    _require_brand_tenant(db, req.brand_id, context)
     job_id = _job_id_for(req.brand_id)
     _cancelled_brands.discard(req.brand_id)
+    job_queue.clear_cancellation(req.brand_id)
     _update_progress(req.brand_id, status="queued", current_module="queued",
                      current_module_label="Queued — background worker starting", job_id=job_id)
-    asyncio.create_task(_run_job(job_id, req.brand_id))
+    if not job_queue.enqueue_analysis(job_id, req.brand_id):
+        asyncio.create_task(_run_job(job_id, req.brand_id))
     return {"job_id": job_id, "brand_id": req.brand_id, "status": "queued",
             "poll": f"/api/v1/analysis/progress/{req.brand_id}", "job": f"/api/v1/analysis/job/{job_id}"}
 
 
 @router.post("/cancel/{brand_id}")
-def cancel_analysis(brand_id: int):
+def cancel_analysis(brand_id: int, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    _require_brand_tenant(db, brand_id, context)
     _cancelled_brands.add(brand_id)
+    job_queue.cancel_brand(brand_id)
     _update_progress(brand_id, status="cancelled", message="Cancellation requested")
     return {"status": "cancelled", "brand_id": brand_id}
 
 
 @router.get("/job/{job_id}")
-def get_job(job_id: str):
-    job = _jobs.get(job_id)
+def get_job(job_id: str, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    job = job_queue.get_job(job_id) or _jobs.get(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
+    _require_brand_tenant(db, int(job["brand_id"]), context)
     return job
 
 
@@ -881,24 +911,26 @@ from backend.services.analysis_export import export_results as _export_results
 
 
 @router.get("/export/{brand_id}")
-def export_results(brand_id: int, format: str = "json"):
+def export_results(brand_id: int, format: str = "json", db: Session = Depends(get_db), context=Depends(tenant_context)):
     """Export latest results as json / csv / pdf (delegated to services.analysis_export)."""
+    _require_brand_tenant(db, brand_id, context)
     return _export_results(brand_id, format)
 
 
 @router.get("/deliverables/{brand_id}")
-def get_deliverables(brand_id: int):
+def get_deliverables(brand_id: int, db: Session = Depends(get_db), context=Depends(tenant_context)):
     """Composed Tool Outputs (all 5 deliverables) as JSON for the UI layer."""
+    _require_brand_tenant(db, brand_id, context)
     path = f"data/analysis_results/{brand_id}_latest.json"
-    if not os.path.exists(path):
+    if not storage.exists(path):
         raise HTTPException(status_code=404, detail="No analysis yet. POST /run first.")
-    with open(path, "r", encoding="utf-8", errors="replace") as f:
-        data = json.load(f)
+    data = storage.get_json(path)
     return build_deliverables(data)
 
 
 @router.get("/progress/{brand_id}")
-def get_analysis_progress(brand_id: int):
+def get_analysis_progress(brand_id: int, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    _require_brand_tenant(db, brand_id, context)
     if brand_id in _progress:
         return _progress[brand_id]
     if os.path.exists(_progress_path(brand_id)):
@@ -911,18 +943,17 @@ def get_analysis_progress(brand_id: int):
 
 
 @router.get("/results/{brand_id}")
-def get_analysis_results(brand_id: int):
+def get_analysis_results(brand_id: int, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    _require_brand_tenant(db, brand_id, context)
     path = f"data/analysis_results/{brand_id}_latest.json"
-    if not os.path.exists(path):
+    if not storage.exists(path):
         return {"status": "no_results", "message": "No analysis yet."}
-    with open(path, "r", encoding="utf-8", errors="replace") as f:
-        return json.load(f)
+    return storage.get_json(path)
 
 
 def _run_row(brand_id: int, run_id: str, path: str, kind: str) -> dict:
     try:
-        with open(path, "r", encoding="utf-8", errors="replace") as f:
-            data = json.load(f)
+        data = storage.get_json(path)
     except Exception:
         data = {}
     summary = data.get("summary", {}) if isinstance(data.get("summary"), dict) else {}
@@ -941,24 +972,33 @@ def _run_row(brand_id: int, run_id: str, path: str, kind: str) -> dict:
 
 
 @router.get("/runs")
-def list_analysis_runs(brand_id: int | None = None):
+def list_analysis_runs(brand_id: int | None = None, db: Session = Depends(get_db), context=Depends(tenant_context)):
     """List latest + archived run snapshots for the Runs & Deltas surface."""
     rows: list[dict] = []
     brand_ids: list[int] = []
     if brand_id:
+        _require_brand_tenant(db, brand_id, context)
         brand_ids = [brand_id]
     else:
         root = "data/run_snapshots"
         if os.path.isdir(root):
             for name in os.listdir(root):
                 if name.isdigit():
-                    brand_ids.append(int(name))
+                    bid = int(name)
+                    if db.query(Brand).filter(
+                        Brand.id == bid,
+                        Brand.tenant_id == context.tenant_id,
+                    ).first():
+                        brand_ids.append(bid)
         results_dir = "data/analysis_results"
         if os.path.isdir(results_dir):
             for name in os.listdir(results_dir):
                 if name.endswith("_latest.json") and name[:-12].isdigit():
                     bid = int(name[:-12])
-                    if bid not in brand_ids:
+                    if bid not in brand_ids and db.query(Brand).filter(
+                        Brand.id == bid,
+                        Brand.tenant_id == context.tenant_id,
+                    ).first():
                         brand_ids.append(bid)
     for bid in brand_ids:
         latest = f"data/analysis_results/{bid}_latest.json"
@@ -976,7 +1016,7 @@ def list_analysis_runs(brand_id: int | None = None):
 
 
 @router.get("/runs/{run_id}")
-def get_analysis_run(run_id: str):
+def get_analysis_run(run_id: str, db: Session = Depends(get_db), context=Depends(tenant_context)):
     """Inspect one snapshot by opaque run id (brand_id:latest / brand_id:stamp)."""
     if ":" not in run_id:
         raise HTTPException(status_code=400, detail="run_id must be brand_id:snapshot")
@@ -984,15 +1024,15 @@ def get_analysis_run(run_id: str):
     if not bid_raw.isdigit():
         raise HTTPException(status_code=400, detail="run_id brand must be numeric")
     bid = int(bid_raw)
+    _require_brand_tenant(db, bid, context)
     if name == "latest":
         path = f"data/analysis_results/{bid}_latest.json"
     else:
         safe_name = os.path.basename(name)
         path = os.path.join("data/run_snapshots", str(bid), f"{safe_name}.json")
-    if not os.path.exists(path):
+    if not storage.exists(path):
         raise HTTPException(status_code=404, detail="Run not found")
-    with open(path, "r", encoding="utf-8", errors="replace") as f:
-        data = json.load(f)
+    data = storage.get_json(path)
     summary = data.get("summary", {}) if isinstance(data.get("summary"), dict) else {}
     return {
         "job_id": run_id,
@@ -1012,10 +1052,10 @@ def get_analysis_run(run_id: str):
 
 
 @router.get("/status/{brand_id}")
-def get_analysis_status(brand_id: int):
+def get_analysis_status(brand_id: int, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    _require_brand_tenant(db, brand_id, context)
     path = f"data/analysis_results/{brand_id}_latest.json"
-    if not os.path.exists(path):
+    if not storage.exists(path):
         return {"status": "idle"}
-    with open(path, "r", encoding="utf-8", errors="replace") as f:
-        data = json.load(f)
+    data = storage.get_json(path)
     return {"status": data.get("status", "unknown"), "started_at": data.get("started_at"), "completed_at": data.get("completed_at")}

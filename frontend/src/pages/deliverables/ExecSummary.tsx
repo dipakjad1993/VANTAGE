@@ -66,7 +66,7 @@ export default function ExecSummary({
             <a className="inline-link" href={`/api/v1/sentiment/narrative/${brandId}`} target="_blank" rel="noreferrer">Sentiment/narrative</a>{' · '}
             <a className="inline-link" href={`/api/v1/source-influence/roi/${brandId}`} target="_blank" rel="noreferrer">Source Influence ROI</a>{' · '}
             <a className="inline-link" href={`/api/v1/cwv/audit/${brandId}`} target="_blank" rel="noreferrer">CrUX field (INP/CLS)</a>{' · '}
-            <a className="inline-link" href={`/api/v1/transcripts/audit/${brandId}`} target="_blank" rel="noreferrer">Transcripts (YouTube r=0.737)</a>{' · '}
+            <a className="inline-link" href={`/api/v1/transcripts/audit/${brandId}`} target="_blank" rel="noreferrer">Transcripts (YouTube)</a>{' · '}
             <a className="inline-link" href={`/api/v1/ugc-depth/citation-share/${brandId}`} target="_blank" rel="noreferrer">UGC citation-share</a>{' · '}
             <a className="inline-link" href={`/api/v1/link-intersect/intersect/${brandId}`} target="_blank" rel="noreferrer">Link Intersect + Disavow</a>{' · '}
             <a className="inline-link" href={`/api/v1/reviews-local/audit/${brandId}`} target="_blank" rel="noreferrer">Reviews + Local (G2/GBP)</a>{' · '}

@@ -15,9 +15,19 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          vendor: ['react', 'react-dom', 'react-router-dom'],
-          charts: ['recharts'],
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor',
+              test: /node_modules\/(react|react-dom|react-router-dom)/,
+              priority: 20,
+            },
+            {
+              name: 'charts',
+              test: /node_modules\/recharts/,
+              priority: 10,
+            },
+          ],
         },
       },
     },

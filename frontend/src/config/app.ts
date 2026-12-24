@@ -7,7 +7,7 @@ export const APP = {
   coreModules: 35,
   extendedModules: 7,
   sections: 42,
-  routers: 51,
+  routers: 52,
   tagline: 'Entity-first off-page intelligence across search, AI answers, PR, knowledge graphs and risk.',
   rule: 'Real data only. Nothing is fabricated.',
 } as const;

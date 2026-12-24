@@ -8,8 +8,20 @@ import os
 
 from backend.core.database import get_db
 from backend.models.models import Brand, Executive, Competitor, ComplianceRule
+from backend.services.credential_vault import vault_load, vault_save
+from backend.api.auth import audit, tenant_context
 
 router = APIRouter()
+
+
+def _require_brand_tenant(db: Session, brand_id: int, context) -> Brand:
+    brand = db.query(Brand).filter(
+        Brand.id == brand_id,
+        Brand.tenant_id == context.tenant_id,
+    ).first()
+    if not brand:
+        raise HTTPException(status_code=404, detail="Brand not found")
+    return brand
 
 
 class APICredentials(BaseModel):
@@ -88,20 +100,12 @@ class RiskConfig(BaseModel):
     max_outreach_per_day: int = 20
 
 
-CREDENTIALS_FILE = "data/api_credentials.json"
-
-
 def load_credentials():
-    if os.path.exists(CREDENTIALS_FILE):
-        with open(CREDENTIALS_FILE, "r", encoding="utf-8", errors="replace") as f:
-            return json.load(f)
-    return {}
+    return vault_load()
 
 
 def save_credentials(data):
-    os.makedirs("data", exist_ok=True)
-    with open(CREDENTIALS_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=True)
+    vault_save(data)
 
 
 CONFIG_FILE = "data/brand_configs.json"
@@ -140,51 +144,56 @@ def save_drafts(data):
 
 
 @router.post("/drafts")
-def save_intake_draft(payload: IntakeDraftInput):
+def save_intake_draft(payload: IntakeDraftInput, context=Depends(tenant_context)):
     draft_id = str(payload.draft_id or "").strip()[:80]
     if not draft_id:
         raise HTTPException(status_code=400, detail="draft_id is required")
     drafts = load_drafts()
-    drafts[draft_id] = {
+    key = f"{context.tenant_id}:{draft_id}"
+    drafts[key] = {
         "value": payload.value,
         "updated_at": datetime.utcnow().isoformat(),
     }
     save_drafts(drafts)
-    return {"status": "ok", "draft_id": draft_id, "updated_at": drafts[draft_id]["updated_at"]}
+    return {"status": "ok", "draft_id": draft_id, "updated_at": drafts[key]["updated_at"]}
 
 
 @router.get("/drafts/{draft_id}")
-def get_intake_draft(draft_id: str):
-    draft = load_drafts().get(str(draft_id).strip()[:80])
+def get_intake_draft(draft_id: str, context=Depends(tenant_context)):
+    key = f"{context.tenant_id}:{str(draft_id).strip()[:80]}"
+    draft = load_drafts().get(key)
     if not draft:
         raise HTTPException(status_code=404, detail="Draft not found")
     return {"status": "ok", "draft": draft}
 
 
 @router.post("/credentials")
-def save_api_credentials(cred_data: APICredentials, db: Session = Depends(get_db)):
-    brand = db.query(Brand).filter(Brand.id == cred_data.brand_id).first()
-    if not brand:
-        raise HTTPException(status_code=404, detail="Brand not found")
+def save_api_credentials(cred_data: APICredentials, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    _require_brand_tenant(db, cred_data.brand_id, context)
     
     creds = load_credentials()
     brand_key = str(cred_data.brand_id)
     if brand_key not in creds:
         creds[brand_key] = {}
     
-    safe_creds = {k: v for k, v in cred_data.credentials.items() if k != "secret"}
     creds[brand_key][cred_data.provider] = {
         "credentials": cred_data.credentials,
         "is_active": cred_data.is_active,
         "updated_at": datetime.utcnow().isoformat()
     }
     save_credentials(creds)
+    audit("credential.saved", {
+        "brand_id": cred_data.brand_id,
+        "provider": cred_data.provider,
+        "fields": sorted(cred_data.credentials.keys()),
+    })
     
     return {"message": f"Credentials saved for {cred_data.provider}", "provider": cred_data.provider}
 
 
 @router.get("/credentials/{brand_id}")
-def get_api_credentials(brand_id: int):
+def get_api_credentials(brand_id: int, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    _require_brand_tenant(db, brand_id, context)
     creds = load_credentials()
     brand_creds = creds.get(str(brand_id), {})
     
@@ -201,20 +210,23 @@ def get_api_credentials(brand_id: int):
 
 
 @router.delete("/credentials/{brand_id}/{provider}")
-def delete_api_credentials(brand_id: int, provider: str):
+def delete_api_credentials(brand_id: int, provider: str, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    _require_brand_tenant(db, brand_id, context)
     creds = load_credentials()
     brand_key = str(brand_id)
     if brand_key in creds and provider in creds[brand_key]:
         del creds[brand_key][provider]
         save_credentials(creds)
+        audit("credential.deleted", {
+            "brand_id": brand_id,
+            "provider": provider,
+        })
     return {"message": f"Credentials deleted for {provider}"}
 
 
 @router.post("/executives")
-def create_executive(exec_data: ExecutiveCreate, db: Session = Depends(get_db)):
-    brand = db.query(Brand).filter(Brand.id == exec_data.brand_id).first()
-    if not brand:
-        raise HTTPException(status_code=404, detail="Brand not found")
+def create_executive(exec_data: ExecutiveCreate, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    _require_brand_tenant(db, exec_data.brand_id, context)
 
     payload = exec_data.model_dump()
     # is_sme / department are intake-layer metadata with no DB column (yet);
@@ -234,7 +246,8 @@ def create_executive(exec_data: ExecutiveCreate, db: Session = Depends(get_db)):
 
 
 @router.get("/executives/{brand_id}")
-def list_executives(brand_id: int, db: Session = Depends(get_db)):
+def list_executives(brand_id: int, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    _require_brand_tenant(db, brand_id, context)
     execs = db.query(Executive).filter(Executive.brand_id == brand_id).all()
     return [
         {
@@ -268,15 +281,13 @@ class ExecutiveBulkInput(BaseModel):
 
 
 @router.post("/executives/bulk")
-def bulk_upsert_executives(payload: ExecutiveBulkInput, db: Session = Depends(get_db)):
+def bulk_upsert_executives(payload: ExecutiveBulkInput, db: Session = Depends(get_db), context=Depends(tenant_context)):
     """Save auto-discovered spokesperson candidates in one call.
 
     Matches on case-insensitive name per brand (update) else inserts.
     Only stores real scraped values — never invents missing fields.
     """
-    brand = db.query(Brand).filter(Brand.id == payload.brand_id).first()
-    if not brand:
-        raise HTTPException(status_code=404, detail="Brand not found")
+    _require_brand_tenant(db, payload.brand_id, context)
     existing = db.query(Executive).filter(Executive.brand_id == payload.brand_id).all()
     by_name = {str(e.name or '').strip().lower(): e for e in existing}
     saved, updated = 0, 0
@@ -323,20 +334,19 @@ def bulk_upsert_executives(payload: ExecutiveBulkInput, db: Session = Depends(ge
 
 
 @router.delete("/executives/{exec_id}")
-def delete_executive(exec_id: int, db: Session = Depends(get_db)):
+def delete_executive(exec_id: int, db: Session = Depends(get_db), context=Depends(tenant_context)):
     exec_obj = db.query(Executive).filter(Executive.id == exec_id).first()
     if not exec_obj:
         raise HTTPException(status_code=404, detail="Executive not found")
+    _require_brand_tenant(db, exec_obj.brand_id, context)
     db.delete(exec_obj)
     db.commit()
     return {"message": "Executive deleted"}
 
 
 @router.post("/competitors")
-def create_competitor(comp_data: CompetitorCreate, db: Session = Depends(get_db)):
-    brand = db.query(Brand).filter(Brand.id == comp_data.brand_id).first()
-    if not brand:
-        raise HTTPException(status_code=404, detail="Brand not found")
+def create_competitor(comp_data: CompetitorCreate, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    _require_brand_tenant(db, comp_data.brand_id, context)
     
     comp = Competitor(**comp_data.model_dump())
     db.add(comp)
@@ -346,7 +356,8 @@ def create_competitor(comp_data: CompetitorCreate, db: Session = Depends(get_db)
 
 
 @router.get("/competitors/{brand_id}")
-def list_competitors(brand_id: int, db: Session = Depends(get_db)):
+def list_competitors(brand_id: int, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    _require_brand_tenant(db, brand_id, context)
     comps = db.query(Competitor).filter(Competitor.brand_id == brand_id).all()
     return [
         {"id": c.id, "name": c.name, "domain": c.domain, "wikidata_id": c.wikidata_id}
@@ -355,20 +366,19 @@ def list_competitors(brand_id: int, db: Session = Depends(get_db)):
 
 
 @router.delete("/competitors/{comp_id}")
-def delete_competitor(comp_id: int, db: Session = Depends(get_db)):
+def delete_competitor(comp_id: int, db: Session = Depends(get_db), context=Depends(tenant_context)):
     comp = db.query(Competitor).filter(Competitor.id == comp_id).first()
     if not comp:
         raise HTTPException(status_code=404, detail="Competitor not found")
+    _require_brand_tenant(db, comp.brand_id, context)
     db.delete(comp)
     db.commit()
     return {"message": "Competitor deleted"}
 
 
 @router.post("/brand-schema")
-def save_brand_schema(schema_data: BrandSchemaInput, db: Session = Depends(get_db)):
-    brand = db.query(Brand).filter(Brand.id == schema_data.brand_id).first()
-    if not brand:
-        raise HTTPException(status_code=404, detail="Brand not found")
+def save_brand_schema(schema_data: BrandSchemaInput, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    brand = _require_brand_tenant(db, schema_data.brand_id, context)
     
     for key, value in schema_data.model_dump(exclude_unset=True).items():
         if key != "brand_id" and hasattr(Brand, key):
@@ -386,10 +396,8 @@ def save_brand_schema(schema_data: BrandSchemaInput, db: Session = Depends(get_d
 
 
 @router.get("/brand-schema/{brand_id}")
-def get_brand_schema(brand_id: int, db: Session = Depends(get_db)):
-    brand = db.query(Brand).filter(Brand.id == brand_id).first()
-    if not brand:
-        raise HTTPException(status_code=404, detail="Brand not found")
+def get_brand_schema(brand_id: int, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    brand = _require_brand_tenant(db, brand_id, context)
     
     return {
         "brand_id": brand.id,
@@ -408,10 +416,8 @@ def get_brand_schema(brand_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/scraper-config")
-def save_scraper_config(config: ScraperConfig, db: Session = Depends(get_db)):
-    brand = db.query(Brand).filter(Brand.id == config.brand_id).first()
-    if not brand:
-        raise HTTPException(status_code=404, detail="Brand not found")
+def save_scraper_config(config: ScraperConfig, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    _require_brand_tenant(db, config.brand_id, context)
     
     configs = load_configs()
     brand_key = str(config.brand_id)
@@ -431,7 +437,8 @@ def save_scraper_config(config: ScraperConfig, db: Session = Depends(get_db)):
 
 
 @router.get("/scraper-config/{brand_id}")
-def get_scraper_config(brand_id: int):
+def get_scraper_config(brand_id: int, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    _require_brand_tenant(db, brand_id, context)
     configs = load_configs()
     scraper = configs.get(str(brand_id), {}).get("scraper", {})
     return {
@@ -446,10 +453,8 @@ def get_scraper_config(brand_id: int):
 
 
 @router.post("/risk-config")
-def save_risk_config(config: RiskConfig, db: Session = Depends(get_db)):
-    brand = db.query(Brand).filter(Brand.id == config.brand_id).first()
-    if not brand:
-        raise HTTPException(status_code=404, detail="Brand not found")
+def save_risk_config(config: RiskConfig, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    _require_brand_tenant(db, config.brand_id, context)
     
     configs = load_configs()
     brand_key = str(config.brand_id)
@@ -471,7 +476,8 @@ def save_risk_config(config: RiskConfig, db: Session = Depends(get_db)):
 
 
 @router.get("/risk-config/{brand_id}")
-def get_risk_config(brand_id: int):
+def get_risk_config(brand_id: int, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    _require_brand_tenant(db, brand_id, context)
     configs = load_configs()
     risk = configs.get(str(brand_id), {}).get("risk", {})
     return {
@@ -488,10 +494,8 @@ def get_risk_config(brand_id: int):
 
 
 @router.get("/all-configs/{brand_id}")
-def get_all_configs(brand_id: int, db: Session = Depends(get_db)):
-    brand = db.query(Brand).filter(Brand.id == brand_id).first()
-    if not brand:
-        raise HTTPException(status_code=404, detail="Brand not found")
+def get_all_configs(brand_id: int, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    brand = _require_brand_tenant(db, brand_id, context)
     
     configs = load_configs()
     brand_configs = configs.get(str(brand_id), {})

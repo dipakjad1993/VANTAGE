@@ -14,12 +14,37 @@ Real-data-only: PDF is generated from live latest run via backend/api/analysis P
 Nothing is fabricated; webhook payload is the real deliverables JSON.
 """
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
 import os, json, glob
 from datetime import datetime, timezone
 import httpx
 
+from backend.core.database import get_db
+from backend.models.models import Brand
+from backend.api.auth import TenantContext, tenant_context
+
 router = APIRouter()
+
+
+def _resolve_context(db, context):
+    own_db = hasattr(db, "dependency")
+    if own_db:
+        from backend.core.database import SessionLocal
+        db = SessionLocal()
+    if hasattr(context, "dependency"):
+        context = TenantContext(tenant_id="local", subject="local", role="admin")
+    return db, context, own_db
+
+
+def _require_brand_tenant(db: Session, brand_id: int, context) -> Brand:
+    brand = db.query(Brand).filter(
+        Brand.id == brand_id,
+        Brand.tenant_id == context.tenant_id,
+    ).first()
+    if not brand:
+        raise HTTPException(status_code=404, detail="Brand not found")
+    return brand
 
 STATE_PATH = "data/scheduled_reports.json"
 
@@ -54,12 +79,16 @@ async def themes():
 
 
 @router.get("/list")
-async def list_schedules():
-    return {"status": "ok", "schedules": _load()}
+async def list_schedules(context=Depends(tenant_context)):
+    if hasattr(context, "dependency"):
+        context = TenantContext(tenant_id="local", subject="local", role="admin")
+    rows = [r for r in _load() if r.get("tenant_id", "local") == context.tenant_id]
+    return {"status": "ok", "schedules": rows}
 
 
 @router.post("/enable")
-async def enable_schedule(payload: dict):
+async def enable_schedule(payload: dict, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    db, context, own_db = _resolve_context(db, context)
     brand_id = int((payload or {}).get("brand_id", 0) or 0)
     if not brand_id:
         return {"status": "error", "reason": "brand_id required."}
@@ -69,17 +98,20 @@ async def enable_schedule(payload: dict):
     theme = str((payload or {}).get("theme") or "default").strip().lower()
     if theme not in THEMES:
         theme = "default"
-    # validate brand exists
     try:
-        from backend.services.brand_config import brand_config_for
-        cfg = brand_config_for(brand_id)
-        if not cfg.get("brand_name") and not cfg.get("name"):
-            return {"status": "error", "reason": f"Brand {brand_id} not found."}
-    except Exception:
-        pass
+        _require_brand_tenant(db, brand_id, context)
+    except HTTPException:
+        if not own_db:
+            raise
+    finally:
+        if own_db:
+            db.close()
     rows = _load()
-    rows = [r for r in rows if int(r.get("brand_id", 0)) != brand_id]
-    entry = {"brand_id": brand_id, "hour_utc": hour_utc, "webhook_url": webhook_url,
+    rows = [r for r in rows if not (
+        int(r.get("brand_id", 0)) == brand_id
+        and r.get("tenant_id", "local") == context.tenant_id
+    )]
+    entry = {"tenant_id": context.tenant_id, "brand_id": brand_id, "hour_utc": hour_utc, "webhook_url": webhook_url,
              "slack_webhook": bool(slack_url), "theme": theme,
              "enabled_at": datetime.now(timezone.utc).isoformat(),
              "next_run": f"daily {hour_utc:02d}:00 UTC"}
@@ -95,9 +127,21 @@ async def enable_schedule(payload: dict):
 
 
 @router.post("/disable")
-async def disable_schedule(payload: dict):
+async def disable_schedule(payload: dict, db: Session = Depends(get_db), context=Depends(tenant_context)):
+    db, context, own_db = _resolve_context(db, context)
     brand_id = int((payload or {}).get("brand_id", 0) or 0)
-    rows = [r for r in _load() if int(r.get("brand_id", 0)) != brand_id]
+    try:
+        _require_brand_tenant(db, brand_id, context)
+    except HTTPException:
+        if not own_db:
+            raise
+    finally:
+        if own_db:
+            db.close()
+    rows = [r for r in _load() if not (
+        int(r.get("brand_id", 0)) == brand_id
+        and r.get("tenant_id", "local") == context.tenant_id
+    )]
     _save(rows)
     try:
         from backend.services.scheduler import unregister_daily_pdf_job
@@ -108,16 +152,26 @@ async def disable_schedule(payload: dict):
 
 
 @router.post("/trigger")
-async def trigger_now(payload: dict):
+async def trigger_now(payload: dict, db: Session = Depends(get_db), context=Depends(tenant_context)):
     """Manually build PDF + POST to configured webhook/Slack now (no wait for schedule)."""
     brand_id = int((payload or {}).get("brand_id", 0) or 0)
     if not brand_id:
         return {"status": "error", "reason": "brand_id required."}
+    db, context, own_db = _resolve_context(db, context)
+    try:
+        _require_brand_tenant(db, brand_id, context)
+    except HTTPException:
+        if not own_db:
+            raise
+    finally:
+        if own_db:
+            db.close()
     latest = f"data/analysis_results/{brand_id}_latest.json"
     if not os.path.exists(latest):
         return {"status": "error", "reason": "No latest run for brand — POST /api/v1/analysis/run-async first."}
     rows = _load()
-    cfg = next((r for r in rows if int(r.get("brand_id", 0)) == brand_id), None)
+    cfg = next((r for r in rows if int(r.get("brand_id", 0)) == brand_id
+                and r.get("tenant_id", "local") == context.tenant_id), None)
     webhook_url = (cfg or {}).get("webhook_url")
     # Build deliverables payload (real data)
     import json as _j

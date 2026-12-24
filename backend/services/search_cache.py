@@ -46,7 +46,11 @@ def cache_get(query: str, num: int = 10, brand: str = "") -> dict | None:
         payload_json, provider, created_at = row
         if (time.time() - float(created_at)) > TTL_SECS:
             return None
-        return {"payload": json.loads(payload_json), "provider": provider}
+        return {
+            "payload": json.loads(payload_json),
+            "provider": provider,
+            "created_at": float(created_at),
+        }
     except Exception:
         return None
 

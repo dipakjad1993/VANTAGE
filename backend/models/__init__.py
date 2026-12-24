@@ -1,4 +1,5 @@
 from backend.models.models import (
+    Tenant, TenantMembership,
     Brand, Executive, Competitor, BrandMention, Backlink, Campaign,
     Alert, PodcastPitch, PRPitch, KnowledgeGraphTriple, RAGCitation,
     VectorDistance, CompetitorBERTVector, EdgeRedirect, ToxicBacklink,
@@ -9,7 +10,7 @@ from backend.models.models import (
 )
 
 __all__ = [
-    "Brand", "Executive", "Competitor", "BrandMention", "Backlink",
+    "Tenant", "TenantMembership", "Brand", "Executive", "Competitor", "BrandMention", "Backlink",
     "Campaign", "Alert", "PodcastPitch", "PRPitch", "KnowledgeGraphTriple",
     "RAGCitation", "VectorDistance", "CompetitorBERTVector", "EdgeRedirect",
     "ToxicBacklink", "GeoCrawlAudit", "AnchorTextProfile", "ShareOfSearch",

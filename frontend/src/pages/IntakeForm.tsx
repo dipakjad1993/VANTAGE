@@ -25,7 +25,7 @@ export default function IntakeForm({ value, onChange, onSubmit, busy }: Props) {
   const steps = [
     { label: 'Brand identity', hint: 'Required entity and domain' },
     { label: 'Technical', hint: 'Optional provider and API context' },
-    { label: 'Listening', hint: 'Sources and AI engines' },
+    { label: 'Listening', hint: 'Sources and listening streams' },
     { label: 'Governance', hint: 'Risk and compliance guardrails' },
   ];
   const set: Setter = (k, v) => onChange({ ...value, [k]: v });
