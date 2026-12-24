@@ -1,9 +1,10 @@
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Settings as SettingsIcon, Moon, Sun, RotateCcw, Save } from 'lucide-react';
-import { DENSITIES, ENGINES, PROVENANCE_COPY, type Density } from '../config/app';
+import { DENSITIES, ENGINES, PROVENANCE_COPY, ROLE_VIEWS, type Density, type RoleKey } from '../config/app';
 import { useApp } from '../context/AppContext';
 import { useSettings } from '../context/SettingsContext';
 import { useTheme } from '../context/ThemeContext';
+import { useRole } from '../context/RoleContext';
 import { Badge, Card, CardHeader, DataState, EmptyState, PageHeader } from '../components/ui';
 import { MethodologyNote } from '../components/Footnote';
 
@@ -11,6 +12,14 @@ export default function SettingsPage() {
   const { selectedBrand, meta, metaStatus, notify } = useApp();
   const { settings, updateSettings, resetSettings } = useSettings();
   const { theme, toggleTheme } = useTheme();
+  const { role, setRole } = useRole();
+  const navigate = useNavigate();
+
+  const changeRole = (next: RoleKey) => {
+    setRole(next);
+    const paths = ROLE_VIEWS[next].paths;
+    if (paths.length > 0) navigate(paths[0]);
+  };
 
   return (
     <>
@@ -30,6 +39,19 @@ export default function SettingsPage() {
               <strong>Theme</strong>
               <p className="v-muted">Current: {theme}. Follows your OS until you choose explicitly.</p>
             </div>
+
+            <Card>
+              <CardHeader title="Role preview" subtitle="Local QA only — server authorization remains the production control" icon={SettingsIcon} />
+              <label className="v-field">
+                <span>Preview workspace role</span>
+                <select className="v-input" value={role} onChange={(event) => changeRole(event.target.value as RoleKey)}>
+                  {Object.entries(ROLE_VIEWS).map(([key, view]) => (
+                    <option key={key} value={key}>{view.label}</option>
+                  ))}
+                </select>
+              </label>
+              <p className="field-hint">This changes the navigation preview in this browser. It does not grant API permissions or replace server-side RBAC.</p>
+            </Card>
             <button type="button" className="btn btn-ghost" onClick={toggleTheme}>
               {theme === 'dark' ? <><Sun size={15} /> Light</> : <><Moon size={15} /> Dark</>}
             </button>

@@ -124,6 +124,8 @@ export default function Overview() {
 
   // Above-the-fold "so what": the three most urgent items an exec should see first.
   const topFixes = (risks.length > 0 ? risks : wins).slice(0, 3);
+  const nextRows = risks.slice(3, 6);
+  const laterRows = wins.slice(0, 3);
 
   if (!selectedBrand) {
     return (
@@ -251,21 +253,49 @@ export default function Overview() {
           {topFixes.length > 0 && (
             <Card className="top-fixes-card">
               <CardHeader
-                title="3 things to fix this week"
-                subtitle={risks.length > 0 ? 'Lowest-scoring signals in this run — open the evidence behind each one' : 'Highest-confidence signals to protect and expand'}
+                title="Now / Next / Later"
+                subtitle="A measured decision hierarchy — priorities come from score, status, confidence and retrieval freshness."
                 icon={ShieldAlert}
                 actions={<Link to="/actions" className="btn btn-ghost">Open Action Center <ArrowRight size={14} /></Link>}
               />
-              <div className="priority-list">
-                {topFixes.map((fix) => (
-                  <Link key={fix.key} to={`/modules/${fix.key}`} className="priority-row">
-                    <div>
-                      <strong>{fix.key.replace(/_/g, ' ')}</strong>
-                      <p>{fix.text}</p>
+              <div className="decision-grid">
+                <div className="decision-column">
+                  <div className="decision-label">Now · urgent</div>
+                  <div className="priority-list">
+                    {topFixes.map((fix) => (
+                      <Link key={fix.key} to={`/modules/${fix.key}`} className="priority-row">
+                        <div><strong>{fix.key.replace(/_/g, ' ')}</strong><p>{fix.text}</p></div>
+                        <Badge tone={risks.length > 0 ? 'bad' : 'good'}>{fix.valueLabel}</Badge>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+                <div className="decision-column">
+                  <div className="decision-label">Next · queued</div>
+                  {nextRows.length > 0 ? (
+                    <div className="priority-list">
+                      {nextRows.map((fix) => (
+                        <Link key={fix.key} to={`/modules/${fix.key}`} className="priority-row">
+                          <div><strong>{fix.key.replace(/_/g, ' ')}</strong><p>{fix.text}</p></div>
+                          <Badge tone="warn">{fix.valueLabel}</Badge>
+                        </Link>
+                      ))}
                     </div>
-                    <Badge tone={risks.length > 0 ? 'bad' : 'good'}>{fix.valueLabel}</Badge>
-                  </Link>
-                ))}
+                  ) : <p className="v-muted">No additional low-score modules were measured in this run.</p>}
+                </div>
+                <div className="decision-column">
+                  <div className="decision-label">Later · protect</div>
+                  {laterRows.length > 0 ? (
+                    <div className="priority-list">
+                      {laterRows.map((fix) => (
+                        <Link key={fix.key} to={`/modules/${fix.key}`} className="priority-row">
+                          <div><strong>{fix.key.replace(/_/g, ' ')}</strong><p>{fix.text}</p></div>
+                          <Badge tone="good">{fix.valueLabel}</Badge>
+                        </Link>
+                      ))}
+                    </div>
+                  ) : <p className="v-muted">No high-confidence wins are available yet.</p>}
+                </div>
               </div>
             </Card>
           )}

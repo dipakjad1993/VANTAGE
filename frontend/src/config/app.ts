@@ -17,9 +17,9 @@ export type RoleKey = 'all' | 'exec' | 'seo' | 'pr' | 'compliance' | 'admin';
 export const ROLE_VIEWS: Record<RoleKey, { label: string; paths: string[]; serverRole: string }> = {
   all: { label: 'Full workspace', paths: [], serverRole: 'admin' },
   exec: { label: 'Executive', paths: ['/overview', '/ai-visibility', '/entity', '/runs', '/reports', '/actions', '/deliverables'], serverRole: 'viewer' },
-  seo: { label: 'SEO lead', paths: ['/overview', '/ai-visibility', '/entity', '/pr-mentions', '/risk', '/technical', '/runs', '/modules', '/deliverables', '/actions', '/reports'], serverRole: 'analyst' },
-  pr: { label: 'PR & comms', paths: ['/overview', '/ai-visibility', '/entity', '/pr-mentions', '/runs', '/deliverables', '/actions', '/reports'], serverRole: 'analyst' },
-  compliance: { label: 'Risk & compliance', paths: ['/overview', '/risk', '/technical', '/runs', '/modules', '/deliverables', '/actions', '/reports'], serverRole: 'manager' },
+  seo: { label: 'SEO lead', paths: ['/overview', '/run', '/ai-visibility', '/entity', '/pr-mentions', '/risk', '/technical', '/runs', '/modules', '/deliverables', '/actions', '/reports'], serverRole: 'analyst' },
+  pr: { label: 'PR & comms', paths: ['/overview', '/run', '/ai-visibility', '/entity', '/pr-mentions', '/runs', '/deliverables', '/actions', '/reports'], serverRole: 'analyst' },
+  compliance: { label: 'Risk & compliance', paths: ['/overview', '/run', '/risk', '/technical', '/runs', '/modules', '/deliverables', '/actions', '/reports'], serverRole: 'manager' },
   admin: { label: 'Workspace admin', paths: [], serverRole: 'admin' },
 };
 
@@ -65,13 +65,19 @@ export const NAV_SECTIONS: Array<{
     label: 'Command',
     items: [
       { to: '/overview', label: 'Overview', icon: 'LayoutDashboard', hint: 'Executive score, deltas, risks and next actions' },
-      { to: '/ai-visibility', label: 'AI Visibility', icon: 'Sparkles', hint: 'AI Overviews, citations, share of model, sentiment' },
-      { to: '/entity', label: 'Entity & Knowledge Graph', icon: 'Network', hint: 'Wikidata, sameAs, spokespeople and author authority' },
     ],
   },
   {
-    label: 'Intelligence',
+    label: 'Analyze',
     items: [
+      { to: '/run', label: 'New analysis', icon: 'Play', hint: 'Register an entity, configure scope and run the full engine' },
+    ],
+  },
+  {
+    label: 'Evidence',
+    items: [
+      { to: '/ai-visibility', label: 'AI Visibility', icon: 'Sparkles', hint: 'AI Overviews, citations, share of model, sentiment' },
+      { to: '/entity', label: 'Entity & Knowledge Graph', icon: 'Network', hint: 'Wikidata, sameAs, spokespeople and author authority' },
       { to: '/pr-mentions', label: 'PR & Mentions', icon: 'PenTool', hint: 'PR hooks, unlinked mentions, podcasts, source ROI' },
       { to: '/risk', label: 'Risk & Compliance', icon: 'ShieldAlert', hint: 'Toxic links, negative SEO, citation integrity and disclosure risk' },
       { to: '/technical', label: 'Technical & GEO', icon: 'Server', hint: 'GEO/AEO, hreflang, geo citations, bot governance' },
@@ -80,9 +86,14 @@ export const NAV_SECTIONS: Array<{
     ],
   },
   {
-    label: 'Workflow',
+    label: 'Act',
     items: [
       { to: '/actions', label: 'Action Center', icon: 'ListChecks', hint: 'Assign, track and close recommendations' },
+    ],
+  },
+  {
+    label: 'Report',
+    items: [
       { to: '/reports', label: 'Reports', icon: 'FileText', hint: 'Preview, deliverables, PDF/CSV/JSON and scheduled delivery' },
     ],
   },

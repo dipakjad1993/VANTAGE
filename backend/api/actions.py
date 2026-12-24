@@ -70,7 +70,7 @@ def create_action(brand_id: int, payload: dict):
     }
     if row["priority"] not in {"P0", "P1", "P2"}:
         row["priority"] = "P1"
-    if row["status"] not in {"open", "in-progress", "done"}:
+    if row["status"] not in {"open", "in-progress", "blocked", "waiting", "done"}:
         row["status"] = "open"
     rows = _load()
     rows.append(row)
@@ -130,7 +130,7 @@ def update_action(brand_id: int, action_id: str, payload: dict):
                         value = value.upper()
                         if value not in {"P0", "P1", "P2"}:
                             continue
-                    if key == "status" and value not in {"open", "in-progress", "done"}:
+                    if key == "status" and value not in {"open", "in-progress", "blocked", "waiting", "done"}:
                         continue
                     row[key] = value[:500] if key != "status" else value[:24]
             row["updated_at"] = _now()

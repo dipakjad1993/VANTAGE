@@ -68,7 +68,7 @@ def test_domain_modules_hold_real_implementations():
     assert total == 35
 
 
-def test_brand_config_resolver_merges_nested_and_db():
+def test_brand_config_resolver_merges_nested_and_db(monkeypatch):
     # Hermetic: seed brand 15 if the database is fresh (CI), clean up after.
     from backend.core.database import SessionLocal
     from backend.models.models import Brand
@@ -80,7 +80,14 @@ def test_brand_config_resolver_merges_nested_and_db():
                          primary_categories=["news media"]))
             db.commit()
             created = True
-        from backend.services.brand_config import brand_config_for
+        import backend.services.brand_config as brand_config
+        monkeypatch.setattr(brand_config, "_load_raw", lambda: {
+            "15": {
+                "schema": {"wikidata_id": "Q926175"},
+                "risk": {"risk_score": 10},
+            }
+        })
+        brand_config_for = brand_config.brand_config_for
         c = brand_config_for(15)
         assert c.get("brand_name") == "The Hindu"
         assert c.get("domain") == "thehindu.com"

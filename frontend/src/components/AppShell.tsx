@@ -1,16 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Boxes, Command, FileText, History, LayoutDashboard, ListChecks, Menu, Network,
   PenTool, Play, Plug, Search, Server, Settings, ShieldAlert, ShieldCheck,
   Sparkles, X,
 } from 'lucide-react';
-import {
-  APP, NAV_SECTIONS, ROLE_VIEWS, WORKFLOW_STEPS, stageForPath, type RoleKey,
-} from '../config/app';
+import { APP, NAV_SECTIONS } from '../config/app';
 import { useApp } from '../context/AppContext';
 import { useRole } from '../context/RoleContext';
-import ThemeToggle from './ThemeToggle';
 import CommandPalette from './CommandPalette';
 import Breadcrumbs from './Breadcrumbs';
 
@@ -32,14 +29,57 @@ const ICONS: Record<string, React.ComponentType<{ size?: number | string; classN
 };
 
 export default function AppShell() {
-  const { meta, metaStatus, brands, brandsLoading, selectedBrandId, selectBrand, toasts, dismissToast } = useApp();
-  const { role, setRole, allowed } = useRole();
+  const {
+    meta, metaStatus, brands, brandsLoading, selectedBrand, selectedBrandId,
+    selectBrand, toasts, dismissToast,
+  } = useApp();
+  const { allowed } = useRole();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
+  const sidebarRef = useRef<HTMLElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => setMobileOpen(false), [location.pathname]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    document.body.style.overflow = 'hidden';
+    const timer = window.setTimeout(() => {
+      sidebarRef.current?.querySelector<HTMLElement>('button, a, select')?.focus();
+    }, 0);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMobileOpen(false);
+        return;
+      }
+      if (event.key !== 'Tab' || !sidebarRef.current) return;
+      const focusable = Array.from(sidebarRef.current.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ));
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = previousOverflow;
+      (previouslyFocused || menuButtonRef.current)?.focus?.();
+    };
+  }, [mobileOpen]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -60,15 +100,6 @@ export default function AppShell() {
     [allowed],
   );
 
-  const changeRole = (value: RoleKey) => {
-    setRole(value);
-    const nextPaths = ROLE_VIEWS[value].paths;
-    // Empty path list = unrestricted persona (full workspace / admin).
-    if (nextPaths.length > 0 && !nextPaths.some((p) => location.pathname === p || location.pathname.startsWith(`${p}/`))) {
-      navigate(nextPaths[0]);
-    }
-  };
-
   const onBrandChange = (value: string) => {
     if (value === '__new') {
       navigate('/run');
@@ -76,8 +107,6 @@ export default function AppShell() {
     }
     selectBrand(value ? Number(value) : null);
   };
-
-  const activeStage = stageForPath(location.pathname);
 
   return (
     <div className="app-shell">
@@ -90,7 +119,13 @@ export default function AppShell() {
         aria-hidden="true"
       />
 
-      <aside className={`sidebar vantage-sidebar ${mobileOpen ? 'open' : ''}`} aria-label="Primary navigation">
+      <aside
+        ref={sidebarRef}
+        className={`sidebar vantage-sidebar ${mobileOpen ? 'open' : ''}`}
+        aria-label="Primary navigation"
+        role={mobileOpen ? 'dialog' : undefined}
+        aria-modal={mobileOpen ? true : undefined}
+      >
         <div className="sidebar-brand">
           <div className="brand-mark" aria-hidden="true"><Sparkles size={19} /></div>
           <div className="sidebar-brand-copy">
@@ -100,21 +135,6 @@ export default function AppShell() {
           <button type="button" className="sidebar-close" onClick={() => setMobileOpen(false)} aria-label="Close navigation">
             <X size={18} />
           </button>
-        </div>
-
-        <div className="sidebar-workflow" aria-label="Workflow progress">
-          {WORKFLOW_STEPS.map((step, index) => (
-            <button
-              type="button"
-              key={step.key}
-              className={`workflow-step ${activeStage === step.key ? 'active' : ''}`}
-              onClick={() => navigate(step.to)}
-              aria-current={activeStage === step.key ? 'step' : undefined}
-            >
-              <span className="workflow-index">{index + 1}</span>
-              <span>{step.label}</span>
-            </button>
-          ))}
         </div>
 
         <nav className="sidebar-nav">
@@ -151,7 +171,7 @@ export default function AppShell() {
       <div className="app-main">
         <header className="v-topbar">
           <div className="v-topbar-left">
-            <button type="button" className="icon-btn mobile-menu-btn" onClick={() => setMobileOpen(true)} aria-label="Open navigation">
+            <button ref={menuButtonRef} type="button" className="icon-btn mobile-menu-btn" onClick={() => setMobileOpen(true)} aria-label="Open navigation">
               <Menu size={19} />
             </button>
 
@@ -184,18 +204,6 @@ export default function AppShell() {
 
           <div className="v-topbar-right">
             <Link to="/run" className="btn btn-primary btn-sm new-analysis-btn"><Play size={14} /> New analysis</Link>
-            <label className="role-switcher" title="Persona preview — not server-enforced RBAC">
-              <span className="sr-only">Persona preview</span>
-              <select value={role} onChange={(event) => changeRole(event.target.value as RoleKey)}>
-                {Object.entries(ROLE_VIEWS).map(([key, view]) => <option key={key} value={key}>{view.label}</option>)}
-              </select>
-            </label>
-            <span className={`status-badge ${metaStatus === 'live' ? 'active' : 'idle'}`} title={`Product metadata: ${metaStatus}`}>
-              <span className="status-dot" aria-hidden="true" />
-              {metaStatus === 'live' ? 'Live' : metaStatus === 'loading' ? 'Connecting' : 'API offline'}
-            </span>
-            <ThemeToggle />
-            <div className="v-avatar" title="Workspace admin">VA</div>
           </div>
         </header>
 
@@ -203,7 +211,8 @@ export default function AppShell() {
           <Breadcrumbs />
           <span className="v-context-source">
             <span className={`status-dot ${metaStatus === 'live' ? '' : 'warn'}`} aria-hidden="true" />
-            {' '}Real data only · evidence-linked ·{' '}
+            {' '}{selectedBrand ? `${selectedBrand.name} · ` : 'No active brand · '}
+            {metaStatus === 'live' ? 'API live' : metaStatus === 'loading' ? 'Connecting' : 'API offline'} ·{' '}
             <Link to="/integrations">provider chain &amp; data policy</Link>
           </span>
         </div>

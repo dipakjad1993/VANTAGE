@@ -7,7 +7,7 @@ import { Badge, Card, CardHeader, ConfirmDialog, DataState, EmptyState, KpiCard,
 import { NoBrandState } from '../components/BrandGate';
 
 type Priority = 'P0' | 'P1' | 'P2';
-type Status = 'open' | 'in-progress' | 'done';
+type Status = 'open' | 'in-progress' | 'blocked' | 'waiting' | 'done';
 
 interface ActionItem {
   id: string;
@@ -29,7 +29,7 @@ function normalize(row: any): ActionItem {
     priority: (['P0', 'P1', 'P2'].includes(row?.priority) ? row.priority : 'P1') as Priority,
     owner: String(row?.owner ?? ''),
     due: String(row?.due ?? ''),
-    status: (['open', 'in-progress', 'done'].includes(row?.status) ? row.status : 'open') as Status,
+    status: (['open', 'in-progress', 'blocked', 'waiting', 'done'].includes(row?.status) ? row.status : 'open') as Status,
     evidence: row?.evidence || undefined,
     createdAt: String(row?.created_at ?? row?.createdAt ?? new Date().toISOString()),
   };
@@ -55,6 +55,9 @@ export default function ActionCenter() {
   const [newPriority, setNewPriority] = useState<Priority>('P1');
   const saveTimers = useRef<Record<string, number>>({});
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkStatus, setBulkStatus] = useState<Status>('open');
+  const [saveStates, setSaveStates] = useState<Record<string, 'saving' | 'saved' | 'error'>>({});
 
   const load = useCallback(async (brandId: number) => {
     const res = await getJson<{ actions?: any[] }>(`/actions/${brandId}`);
@@ -105,15 +108,20 @@ export default function ActionCenter() {
   };
 
   const update = (id: string, patch: Partial<ActionItem>) => {
-    const previous = actions;
+    const previous = actions.find((action) => action.id === id);
+    if (!previous) return;
     setActions(actions.map((action) => action.id === id ? { ...action, ...patch } : action));
+    setSaveStates((current) => ({ ...current, [id]: 'saving' }));
     if (!selectedBrandId) return;
     const timer = saveTimers.current[id];
     if (timer) window.clearTimeout(timer);
     saveTimers.current[id] = window.setTimeout(() => {
       delete saveTimers.current[id];
-      patchJson(`/actions/${selectedBrandId}/${id}`, patch).catch((err) => {
-        setActions(previous);
+      patchJson(`/actions/${selectedBrandId}/${id}`, patch).then(() => {
+        setSaveStates((current) => ({ ...current, [id]: 'saved' }));
+      }).catch((err) => {
+        setActions((current) => current.map((action) => action.id === id ? previous : action));
+        setSaveStates((current) => ({ ...current, [id]: 'error' }));
         notify(err instanceof Error ? err.message : 'Could not update action', 'error');
       });
     }, 450);
@@ -144,7 +152,29 @@ export default function ActionCenter() {
     open: actions.filter((a) => a.status === 'open').length,
     progress: actions.filter((a) => a.status === 'in-progress').length,
     done: actions.filter((a) => a.status === 'done').length,
+    blocked: actions.filter((a) => a.status === 'blocked').length,
+    waiting: actions.filter((a) => a.status === 'waiting').length,
   }), [actions]);
+
+  const toggleSelected = (id: string) => {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  };
+
+  const applyBulkStatus = () => {
+    if (!selectedBrandId || selectedIds.size === 0) return;
+    const ids = Array.from(selectedIds);
+    Promise.all(ids.map((id) => patchJson(`/actions/${selectedBrandId}/${id}`, { status: bulkStatus })))
+      .then(() => {
+        setActions((current) => current.map((action) => selectedIds.has(action.id) ? { ...action, status: bulkStatus } : action));
+        setSelectedIds(new Set());
+        notify(`${ids.length} action${ids.length === 1 ? '' : 's'} updated`, 'success');
+      })
+      .catch((err) => notify(err instanceof Error ? err.message : 'Could not update selected actions', 'error'));
+  };
 
   const exportApi = (format: 'jira' | 'asana' | 'slack') => {
     if (!selectedBrandId) return;
@@ -205,6 +235,8 @@ export default function ActionCenter() {
                     { key: 'all' as const, label: 'All', count: actions.length },
                     { key: 'open' as const, label: 'Open', count: counts.open },
                     { key: 'in-progress' as const, label: 'In progress', count: counts.progress },
+                    { key: 'blocked' as const, label: 'Blocked', count: counts.blocked },
+                    { key: 'waiting' as const, label: 'Waiting', count: counts.waiting },
                     { key: 'done' as const, label: 'Done', count: counts.done },
                   ]}
                 />
@@ -220,10 +252,30 @@ export default function ActionCenter() {
                 <button className="btn btn-primary" type="button" onClick={add}>Add</button>
               </div>
             )}
+            {selectedIds.size > 0 && (
+              <div className="action-bulk" role="region" aria-label="Bulk action controls">
+                <strong>{selectedIds.size} selected</strong>
+                <select className="v-input slim" value={bulkStatus} onChange={(event) => setBulkStatus(event.target.value as Status)} aria-label="Bulk status">
+                  <option value="open">Open</option>
+                  <option value="in-progress">In progress</option>
+                  <option value="blocked">Blocked</option>
+                  <option value="waiting">Waiting</option>
+                  <option value="done">Done</option>
+                </select>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={applyBulkStatus}>Apply status</button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelectedIds(new Set())}>Clear</button>
+              </div>
+            )}
             {filtered.length === 0 ? <EmptyState title="No actions in this view" message="Add an action or change the filter." /> : (
               <div className="action-list">
                 {filtered.map((a) => (
                   <article key={a.id} className={`action-row ${a.status === 'done' ? 'done' : ''}`}>
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.has(a.id)}
+                      onChange={() => toggleSelected(a.id)}
+                      aria-label={`Select ${a.title}`}
+                    />
                     <div className="action-main">
                       <div className="action-title-line">
                         <Badge tone={a.priority === 'P0' ? 'bad' : a.priority === 'P1' ? 'warn' : 'info'}>{a.priority}</Badge>
@@ -239,7 +291,11 @@ export default function ActionCenter() {
                       <input className="v-input slim" type="date" value={a.due} onChange={(e) => update(a.id, { due: e.target.value })} aria-label={`Due date for ${a.title}`} />
                       <select className="v-input slim" value={a.status} onChange={(e) => update(a.id, { status: e.target.value as Status })} aria-label={`Status for ${a.title}`}>
                         <option value="open">Open</option><option value="in-progress">In progress</option><option value="done">Done</option>
+                        <option value="blocked">Blocked</option><option value="waiting">Waiting</option>
                       </select>
+                      <span className={`action-save ${saveStates[a.id] || ''}`} aria-live="polite">
+                        {saveStates[a.id] === 'saving' ? 'Saving…' : saveStates[a.id] === 'saved' ? 'Saved' : saveStates[a.id] === 'error' ? 'Save failed' : ''}
+                      </span>
                       <button type="button" className="icon-btn danger" onClick={() => setDeleteId(a.id)} aria-label={`Delete ${a.title}`}><Trash2 size={15} /></button>
                     </div>
                   </article>

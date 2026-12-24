@@ -247,6 +247,9 @@ async def run_full_analysis(brand_id: int, db: Session, job_id: str | None = Non
 
         BATCH_SIZE = 14
         for i in range(0, len(features), BATCH_SIZE):
+            if brand_id in _cancelled_brands:
+                _update_progress(brand_id, status="cancelled", message="Analysis cancelled by the workspace")
+                return {"status": "cancelled", "brand_id": brand_id, "job_id": job_id}
             batch = features[i:i + BATCH_SIZE]
             batch_keys = [key for key, _func in batch]
             for key in batch_keys:
@@ -798,6 +801,7 @@ async def run_analysis(req: AnalysisRequest, db: Session = Depends(get_db)):
 # run-async returns immediately with job_id; poll /progress/{brand_id} or /job/{job_id}.
 # Uses asyncio tasks (no Redis required). For multi-worker scale, plug Celery/Redis here.
 _jobs: dict[str, dict] = {}
+_cancelled_brands: set[int] = set()
 
 
 def _job_id_for(brand_id: int) -> str:
@@ -812,7 +816,8 @@ async def _run_job(job_id: str, brand_id: int):
     db = SessionLocal()
     try:
         results = await run_full_analysis(brand_id, db, job_id=job_id)
-        _jobs[job_id].update({"status": "completed", "completed_at": _now_utc(),
+        status = "cancelled" if results.get("status") == "cancelled" else "completed"
+        _jobs[job_id].update({"status": status, "completed_at": _now_utc(),
                               "overall_score": (results.get("summary") or {}).get("overall_score")})
     except Exception as e:  # noqa: BLE001
         _jobs[job_id].update({"status": "failed", "completed_at": _now_utc(), "error": str(e)[:500]})
@@ -833,11 +838,19 @@ async def run_analysis_async(req: AnalysisRequest, db: Session = Depends(get_db)
     if not brand:
         raise HTTPException(status_code=404, detail="Brand not found")
     job_id = _job_id_for(req.brand_id)
+    _cancelled_brands.discard(req.brand_id)
     _update_progress(req.brand_id, status="queued", current_module="queued",
                      current_module_label="Queued — background worker starting", job_id=job_id)
     asyncio.create_task(_run_job(job_id, req.brand_id))
     return {"job_id": job_id, "brand_id": req.brand_id, "status": "queued",
             "poll": f"/api/v1/analysis/progress/{req.brand_id}", "job": f"/api/v1/analysis/job/{job_id}"}
+
+
+@router.post("/cancel/{brand_id}")
+def cancel_analysis(brand_id: int):
+    _cancelled_brands.add(brand_id)
+    _update_progress(brand_id, status="cancelled", message="Cancellation requested")
+    return {"status": "cancelled", "brand_id": brand_id}
 
 
 @router.get("/job/{job_id}")

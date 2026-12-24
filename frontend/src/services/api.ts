@@ -5,6 +5,18 @@ export async function latestAnalysis(brandId: number): Promise<any> {
   return getJson(`/analysis/results/${brandId}`);
 }
 
+export async function saveIntakeDraft(draftId: string, value: any): Promise<any> {
+  return postJson('/intake/drafts', { draft_id: draftId, value });
+}
+
+export async function loadIntakeDraft(draftId: string): Promise<any> {
+  return getJson(`/intake/drafts/${encodeURIComponent(draftId)}`);
+}
+
+export async function cancelAnalysis(brandId: number): Promise<any> {
+  return postJson(`/analysis/cancel/${brandId}`, {});
+}
+
 function split(value: unknown): string[] {
   return String(value ?? '').split(',').map((item) => item.trim()).filter(Boolean);
 }

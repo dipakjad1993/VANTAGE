@@ -8,12 +8,13 @@ import { useApp } from '../context/AppContext';
 import { useSettings } from '../context/SettingsContext';
 import { safeGet, formatValue } from '../lib/http';
 import {
-  Badge, Card, CardHeader, CopyButton, DataState, EvidenceDrawer,
+  Badge, Card, CardHeader, CopyButton, DataState, EmptyState, EvidenceDrawer,
   FreshnessChip, LoadingBlock, PageHeader, ScoreRing,
 } from '../components/ui';
 import { NoBrandState } from '../components/BrandGate';
 
 type Tier = 'all' | 'core' | 'extended';
+type StatusFilter = 'all' | 'ok' | 'unavailable' | 'unscored';
 
 export default function ModuleExplorer() {
   const { selectedBrand, selectedBrandId } = useApp();
@@ -23,6 +24,7 @@ export default function ModuleExplorer() {
   const navigate = useNavigate();
   const q = params.get('q') || '';
   const tier = (['all', 'core', 'extended'].includes(params.get('tier') || '') ? params.get('tier') : 'all') as Tier;
+  const status = (['all', 'ok', 'unavailable', 'unscored'].includes(params.get('status') || '') ? params.get('status') : 'all') as StatusFilter;
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -43,7 +45,7 @@ export default function ModuleExplorer() {
     return () => { live = false; };
   }, [selectedBrandId]);
 
-  const updateParams = (patch: { q?: string; tier?: Tier }) => {
+  const updateParams = (patch: { q?: string; tier?: Tier; status?: StatusFilter }) => {
     const next = new URLSearchParams(params);
     if (patch.q !== undefined) {
       if (patch.q) next.set('q', patch.q); else next.delete('q');
@@ -51,20 +53,31 @@ export default function ModuleExplorer() {
     if (patch.tier !== undefined) {
       if (patch.tier !== 'all') next.set('tier', patch.tier); else next.delete('tier');
     }
+    if (patch.status !== undefined) {
+      if (patch.status !== 'all') next.set('status', patch.status); else next.delete('status');
+    }
     setParams(next, { replace: true });
   };
-
-  const filtered = useMemo(() => FEATURES.filter((feature) => {
-    const hay = `${feature.name} ${feature.tagline} ${feature.key} ${feature.num} ${feature.what} ${feature.value}`.toLowerCase();
-    return (!q || hay.includes(q.toLowerCase()))
-      && (tier === 'all' || (tier === 'core' && feature.num <= APP.coreModules) || (tier === 'extended' && feature.num > APP.coreModules));
-  }), [q, tier]);
 
   const sectionFor = (feature: FeatureDef | null): ModuleSection | null => {
     if (!feature || !result?.sections) return null;
     const sections = result.sections;
     return sections[feature.key] || sections[feature.name] || sections[String(feature.num)] || null;
   };
+
+  const filtered = useMemo(() => FEATURES.filter((feature) => {
+    const hay = `${feature.name} ${feature.tagline} ${feature.key} ${feature.num} ${feature.what} ${feature.value}`.toLowerCase();
+    const data = sectionFor(feature);
+    const dataStatus = String(data?.status || '').toLowerCase();
+    const statusMatch =
+      status === 'all'
+      || (status === 'ok' && (dataStatus === 'ok' || dataStatus === 'verified'))
+      || (status === 'unavailable' && (dataStatus === 'unavailable' || dataStatus === 'error'))
+      || (status === 'unscored' && !data);
+    return (!q || hay.includes(q.toLowerCase()))
+      && (tier === 'all' || (tier === 'core' && feature.num <= APP.coreModules) || (tier === 'extended' && feature.num > APP.coreModules))
+      && statusMatch;
+  }), [q, tier, status, result]);
 
   const moduleData = sectionFor(selectedFeature);
   const retrieved = result?.completed_at || result?.started_at || null;
@@ -97,6 +110,15 @@ export default function ModuleExplorer() {
               <option value="extended">Extended {APP.extendedModules}</option>
             </select>
           </label>
+          <label className="v-field">
+            <Filter size={15} />
+            <select value={status} onChange={(event) => updateParams({ status: event.target.value as StatusFilter })} aria-label="Filter by evidence status">
+              <option value="all">All statuses</option>
+              <option value="ok">Verified</option>
+              <option value="unavailable">Unavailable</option>
+              <option value="unscored">Not measured</option>
+            </select>
+          </label>
           {q && <button type="button" className="btn btn-ghost btn-sm" onClick={() => updateParams({ q: '' })}>Clear search</button>}
         </div>
         <p className="v-muted">
@@ -107,33 +129,39 @@ export default function ModuleExplorer() {
       {loading && <LoadingBlock label="Loading module results…" />}
       {!selectedBrand && <NoBrandState icon={Boxes} message="Select a brand or run an analysis to browse every module with per-module evidence, freshness and unavailable states." preview={['Module scores', 'Evidence coverage', 'Run to run deltas']} />}
 
-      <div className="module-grid">
-        {filtered.map((feature) => {
-          const data = sectionFor(feature);
-          const score = data && typeof data.score === 'number' ? data.score : null;
-          return (
-            <Card key={feature.key} as="article" className={`module-card ${selected === feature.key || selected === String(feature.num) ? 'selected' : ''}`}>
-              <button
-                type="button"
-                className="module-card-btn"
-                onClick={() => navigate(`/modules/${feature.key}${window.location.search}`)}
-              >
-                <div className="module-card-top">
-                  <span className="module-number">{String(feature.num).padStart(2, '0')}</span>
-                  <Badge tone={feature.num > APP.coreModules ? 'info' : 'neutral'}>{feature.num > APP.coreModules ? 'Extended' : 'Core'}</Badge>
-                  {score !== null && <Badge tone={score >= 70 ? 'good' : score >= 45 ? 'warn' : 'bad'}>{formatValue(score)}</Badge>}
-                </div>
-                <span className="module-card-title">{feature.name}</span>
-                <p className="v-muted">{feature.tagline}</p>
-                <div className="module-card-foot"><span>{data?.status || (data ? 'measured' : 'not run')}</span><Share2 size={13} /></div>
-              </button>
-            </Card>
-          );
-        })}
-      </div>
+      <div className="module-browser">
+        <div className="module-list" aria-label="Module list">
+          {filtered.map((feature) => {
+            const data = sectionFor(feature);
+            const score = data && typeof data.score === 'number' ? data.score : null;
+            const isSelected = selected === feature.key || selected === String(feature.num);
+            return (
+              <Card key={feature.key} as="article" className={`module-card ${isSelected ? 'selected' : ''}`}>
+                <button
+                  type="button"
+                  className="module-card-btn"
+                  aria-current={isSelected ? 'page' : undefined}
+                  aria-pressed={isSelected}
+                  onClick={() => navigate(`/modules/${feature.key}${window.location.search}`)}
+                >
+                  <div className="module-card-top">
+                    <span className="module-number">{String(feature.num).padStart(2, '0')}</span>
+                    <Badge tone={feature.num > APP.coreModules ? 'info' : 'neutral'}>{feature.num > APP.coreModules ? 'Extended' : 'Core'}</Badge>
+                    {score !== null && <Badge tone={score >= 70 ? 'good' : score >= 45 ? 'warn' : 'bad'}>{formatValue(score)}</Badge>}
+                  </div>
+                  <span className="module-card-title">{feature.name}</span>
+                  <p className="v-muted">{feature.tagline}</p>
+                  <div className="module-card-foot"><span>{data?.status || (data ? 'measured' : 'not run')}</span><Share2 size={13} /></div>
+                </button>
+              </Card>
+            );
+          })}
+          {filtered.length === 0 && <EmptyState title="No modules match" message="Clear a filter or search for another signal." />}
+        </div>
 
-      {selectedFeature && (
-        <Card className="module-detail" style={{ marginTop: 24 }}>
+        <div className="module-detail-pane">
+          {selectedFeature ? (
+            <Card className="module-detail">
           <CardHeader
             title={selectedFeature.name}
             subtitle={`Module ${selectedFeature.num} of ${APP.sections} · ${selectedFeature.tagline}`}
@@ -171,8 +199,14 @@ export default function ModuleExplorer() {
               )}
             </div>
           </div>
-        </Card>
-      )}
+            </Card>
+          ) : (
+            <Card>
+              <DataState status="info" title="Select a module" message="Choose a module from the list to inspect its method, current evidence, limitations and source links." />
+            </Card>
+          )}
+        </div>
+      </div>
 
       <EvidenceDrawer
         open={drawerOpen && !!moduleData}

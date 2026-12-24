@@ -105,6 +105,7 @@ def save_credentials(data):
 
 
 CONFIG_FILE = "data/brand_configs.json"
+DRAFT_FILE = "data/intake_drafts.json"
 
 
 def load_configs():
@@ -118,6 +119,46 @@ def save_configs(data):
     os.makedirs("data", exist_ok=True)
     with open(CONFIG_FILE, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=True)
+
+
+class IntakeDraftInput(BaseModel):
+    draft_id: str
+    value: dict
+
+
+def load_drafts():
+    if os.path.exists(DRAFT_FILE):
+        with open(DRAFT_FILE, "r", encoding="utf-8", errors="replace") as f:
+            return json.load(f)
+    return {}
+
+
+def save_drafts(data):
+    os.makedirs("data", exist_ok=True)
+    with open(DRAFT_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=True)
+
+
+@router.post("/drafts")
+def save_intake_draft(payload: IntakeDraftInput):
+    draft_id = str(payload.draft_id or "").strip()[:80]
+    if not draft_id:
+        raise HTTPException(status_code=400, detail="draft_id is required")
+    drafts = load_drafts()
+    drafts[draft_id] = {
+        "value": payload.value,
+        "updated_at": datetime.utcnow().isoformat(),
+    }
+    save_drafts(drafts)
+    return {"status": "ok", "draft_id": draft_id, "updated_at": drafts[draft_id]["updated_at"]}
+
+
+@router.get("/drafts/{draft_id}")
+def get_intake_draft(draft_id: str):
+    draft = load_drafts().get(str(draft_id).strip()[:80])
+    if not draft:
+        raise HTTPException(status_code=404, detail="Draft not found")
+    return {"status": "ok", "draft": draft}
 
 
 @router.post("/credentials")

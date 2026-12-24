@@ -2,6 +2,7 @@
   "name": "vantage-dashboard",
   "version": "2026.4.1",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

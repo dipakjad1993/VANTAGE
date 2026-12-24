@@ -59,9 +59,9 @@ def brand_config_for(brand_id: int) -> dict[str, Any]:
             try:
                 b = db.query(Brand).filter(Brand.id == int(brand_id)).first()
                 if b:
-                    flat.setdefault("brand_name", b.name or "")
-                    flat.setdefault("name", b.name or "")
-                    flat.setdefault("domain", (b.domain or "").lower())
+                    flat["brand_name"] = flat.get("brand_name") or b.name or ""
+                    flat["name"] = flat.get("name") or b.name or ""
+                    flat["domain"] = flat.get("domain") or (b.domain or "").lower()
                     if not flat.get("primary_categories") and getattr(b, "primary_categories", None):
                         flat["primary_categories"] = b.primary_categories
                 # competitors + spokespeople live in DB tables (intake endpoints)

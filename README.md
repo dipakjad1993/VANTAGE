@@ -35,12 +35,28 @@ VANTAGE is a full-stack, entity-first off-page SEO and AI visibility platform. I
 
 ## What Changed in v2026.4.1
 
+### Latest enterprise UX and workflow updates
+
+- Reorganized the persistent shell around a task-first information architecture: **Overview → Analyze → Evidence → Act → Report**, with Workspace tools separated from the core workflow.
+- Simplified the top bar to the active brand, command palette and primary analysis action. The role preview moved to Settings so production navigation does not imply server-enforced RBAC.
+- Added a focus-managed mobile navigation drawer with Escape handling, focus trap, focus restoration and body scroll lock.
+- Added focus trapping/restoration to confirmation dialogs and keyboard interaction to tabs.
+- Added live `role="status"` / `role="alert"` announcements for loading and error states.
+- Rebuilt Module Explorer as a master-detail interface with tier, search and evidence-status filters.
+- Added a measured **Now / Next / Later** decision hierarchy to Overview.
+- Converted the long Run/Intake form into a resumable four-step setup flow: Brand identity, Technical, Listening and Governance.
+- Added server-backed intake drafts and a real server cancellation endpoint for background analysis runs.
+- Expanded Action Center workflow states to include `blocked` and `waiting`, plus bulk status updates and visible save feedback.
+- Reduced visual noise by removing gradient text from ordinary headings and limiting glass effects to surfaces that benefit from layering.
+- Added tabular numerals, optical sizing and a clearer 12/14/16/20/28/40 px typography scale.
+- Added `"type": "module"` to the frontend package to remove the PostCSS/Vite module-type warning.
+
 ### Enterprise UI and routing
 
 - Replaced the single-scroll `ToolApp` monolith with a routed React SPA and persistent app shell.
 - Added dedicated surfaces for Overview, AI Visibility, Entity Graph, PR & Mentions, Risk & Compliance, Technical & GEO, Runs & Deltas, Module Explorer, Deliverables, Action Center, Report Builder, Integrations, Settings and Admin.
 - Added canonical routes plus a `/app/*` alias for deployments that mount the SPA under `/app`.
-- Added role views for Executive, SEO Lead, PR/Comms, Risk/Compliance and Workspace Admin, with an in-app role switcher that gates navigation.
+- Added role views for Executive, SEO Lead, PR/Comms, Risk/Compliance and Workspace Admin. The local role preview lives in Settings and explicitly does not replace server authorization.
 - Added a global command palette (`Ctrl/Cmd + K`) with keyboard navigation and a module/page jump list.
 - Added breadcrumb + context bar (active brand, freshness, live/fallback status) and an error boundary with route-level code splitting.
 - Added shared UI primitives: KPI cards, score rings, data tables, status pills, empty/unavailable states, toasts, theme toggle, tabs, pagination, modal, confirm dialog, tooltip, copy button, skeleton loaders, freshness/provenance chips and evidence drawer.
@@ -90,7 +106,7 @@ VANTAGE is a full-stack, entity-first off-page SEO and AI visibility platform. I
 - Admin now renders a live audit-log viewer; Integrations uses real provider probes with a "Run live probe" action (credentials are never sent, quota is never consumed).
 - Added a labelled sample workspace at `/demo` plus a shared first-run brand gate that previews each dashboard's KPIs and links to the sample run.
 - Rewrote the command palette for accessibility: real `dialog`/`listbox`/`option` roles, combobox semantics, focus trap, Escape close, focus restore and scroll-into-view.
-- Global search is now a button trigger (no hidden `aria-hidden` input); the role switcher gates navigation from a single source of truth; nav reduced to Analyze / Evidence / Act / Report with path-prefix stage matching.
+- Global search is now a button trigger (no hidden `aria-hidden` input); role-preview navigation comes from a single source of truth; the shell is organized around Overview / Analyze / Evidence / Act / Report with path-prefix stage matching.
 - Removed uncited research statistics in favour of a reusable `Footnote` / `MethodologyNote` component and plain-language methodology copy.
 - Added in-app per-IP rate limiting (`RATE_LIMIT_ENABLED`, disabled by default) plus `.env.example` entries.
 - Split frontend monoliths: `Deliverables.tsx` and `IntakeForm.tsx` are thin orchestrators over `pages/deliverables/*` and `pages/intake/*` (public imports unchanged).
@@ -385,7 +401,8 @@ Content-Type: application/json
 ```
 
 ```http
-GET /api/v1/analysis/progress/{job_id}
+GET /api/v1/analysis/progress/{brand_id}
+POST /api/v1/analysis/cancel/{brand_id}
 GET /api/v1/analysis/results/{brand_id}
 GET /api/v1/analysis/runs?brand_id=15
 GET /api/v1/analysis/runs/15:latest
@@ -398,6 +415,11 @@ POST   /api/v1/actions/15
 PATCH  /api/v1/actions/15/{action_id}
 DELETE /api/v1/actions/15/{action_id}
 GET    /api/v1/actions/15/export?format=jira|asana|slack
+```
+
+```http
+POST /api/v1/intake/drafts
+GET  /api/v1/intake/drafts/{draft_id}
 ```
 
 ```http
@@ -481,7 +503,7 @@ npm run build
 npm test
 ```
 
-Current local status: **33 passed, 1 skipped** (backend) and **14 passed** (frontend) with no warnings. The skipped test is the live-network suite, reserved for nightly runs.
+Current local status: **31 passed, 3 deselected** (backend) and **14 passed** (frontend). The deselected tests are the live-network suite, reserved for nightly runs.
 
 CI (`.github/workflows/ci.yml`) runs:
 
@@ -576,12 +598,18 @@ VANTAGE/
 
 **Shipped in v2026.4.1**
 
-- Routed enterprise VANTAGE UI with command palette, breadcrumbs and role switcher
+- Routed enterprise VANTAGE UI with command palette, breadcrumbs and Settings-hosted role preview
 - Uniform evidence contract, freshness/provenance chips and honest `unavailable` states
 - Citation-integrity (RAG) and `llms.txt` verdict surfaces
 - Real-data dashboards and evidence drawer
 - Role views and workspace settings
 - Persistent Action Center with tracker exports
+- Task-first shell navigation, mobile focus management and accessible modal/tab behavior
+- Master-detail Module Explorer with evidence-status filtering
+- Guided Run/Intake setup with server-backed drafts
+- Server cancellation endpoint for background analysis runs
+- Now / Next / Later decision hierarchy on Overview
+- Blocked / waiting Action Center states, bulk updates and save feedback
 - Run history API, snapshot diff and progress contract (`job_id`/`percent`)
 - Admin posture endpoint and optional auth-gate middleware
 - Security headers and frontend/UI CI gates

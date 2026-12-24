@@ -1,10 +1,12 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import IntakeForm, { emptyIntake, type IntakeState } from './IntakeForm';
-import { runAnalysis, pollAnalysisUntilDone, latestAnalysis } from '../services/api';
+import { runAnalysis, pollAnalysisUntilDone, latestAnalysis, loadIntakeDraft, saveIntakeDraft, cancelAnalysis } from '../services/api';
 import { useApp } from '../context/AppContext';
 import { PageHeader, Card, LoadingBlock, DataState, ProgressBar } from '../components/ui';
-import { Play } from 'lucide-react';
+import { Save } from 'lucide-react';
+
+const DRAFT_ID = 'vantage-intake-draft';
 
 function progressView(progress: any): { percent: number | null; label: string } {
   if (!progress) return { percent: null, label: 'Starting analysis…' };
@@ -28,6 +30,33 @@ export default function RunPage() {
   const cancelled = useRef(false);
   const { refreshBrands, selectBrand, notify } = useApp();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    loadIntakeDraft(DRAFT_ID).then((response) => {
+      if (response?.draft?.value) setIntake(response.draft.value);
+    }).catch(() => undefined);
+  }, []);
+
+  const handleSaveDraft = async () => {
+    try {
+      await saveIntakeDraft(DRAFT_ID, intake);
+      notify('Analysis setup draft saved.', 'success');
+    } catch (caught: any) {
+      notify(caught?.message || 'Could not save draft', 'error');
+    }
+  };
+
+  const handleStop = async () => {
+    cancelled.current = true;
+    notify('Stopping the server run after the current module…', 'info');
+    if (progress?.brand_id) {
+      try {
+        await cancelAnalysis(Number(progress.brand_id));
+      } catch (caught: any) {
+        notify(caught?.message || 'The server cancellation request failed', 'error');
+      }
+    }
+  };
 
   const handleRun = async () => {
     cancelled.current = false;
@@ -69,10 +98,12 @@ export default function RunPage() {
         subtitle="42-section entity-first off-page intelligence. Real data only — missing signals return honest unavailable states."
         actions={
           busy ? (
-            <button type="button" className="btn btn-ghost" onClick={() => { cancelled.current = true; notify('Stopping after the current module…', 'info'); }}>
+            <button type="button" className="btn btn-ghost" onClick={handleStop}>
               Stop run
             </button>
-          ) : <button type="button" className="btn btn-primary" onClick={handleRun}><Play size={15} /> Run analysis</button>
+          ) : (
+            <button type="button" className="btn btn-ghost" onClick={handleSaveDraft}><Save size={15} /> Save draft</button>
+          )
         }
       />
 

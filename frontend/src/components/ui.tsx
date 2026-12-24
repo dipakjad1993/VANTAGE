@@ -144,7 +144,7 @@ export function DataState({
   const isError = s === 'error' || s === 'failed';
   const Icon = isError ? XCircle : s === 'unavailable' ? ShieldAlert : AlertTriangle;
   return (
-    <div className={`v-state ${isError ? 'bad' : 'warn'}`}>
+    <div className={`v-state ${isError ? 'bad' : 'warn'}`} role={isError ? 'alert' : 'status'} aria-live={isError ? 'assertive' : 'polite'}>
       <Icon size={16} />
       <div>
         <strong>{title || (isError ? 'Request failed' : 'No verified data available')}</strong>
@@ -179,7 +179,7 @@ export function EmptyState({
 
 export function LoadingBlock({ label = 'Loading live data\u2026' }: { label?: string }) {
   return (
-    <div className="v-loading">
+    <div className="v-loading" role="status" aria-live="polite" aria-busy="true">
       <Loader2 size={18} className="animate-spin" />
       <span>{label}</span>
     </div>
@@ -479,22 +479,48 @@ export function Modal({ open, onClose, title, children, actions }: {
   children: React.ReactNode;
   actions?: React.ReactNode;
 }) {
+  const modalRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key !== 'Tab' || !modalRef.current) return;
+      const focusable = Array.from(modalRef.current.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ));
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
     document.addEventListener('keydown', onKey);
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    const timer = window.setTimeout(() => modalRef.current?.querySelector<HTMLElement>('button, input, select, textarea')?.focus(), 0);
     return () => {
+      window.clearTimeout(timer);
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = previous;
+      previouslyFocused?.focus?.();
     };
   }, [open, onClose]);
 
   if (!open) return null;
   return (
-    <div className="modal-scrim" onMouseDown={onClose} aria-hidden="true">
-      <div className="v-modal" role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : 'Dialog'} onMouseDown={(e) => e.stopPropagation()}>
+    <div className="modal-scrim" onMouseDown={onClose}>
+      <div ref={modalRef} className="v-modal" role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : 'Dialog'} onMouseDown={(e) => e.stopPropagation()}>
         <div className="v-modal-head">
           <h2>{title}</h2>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close dialog"><X size={18} /></button>
@@ -536,16 +562,41 @@ export function Tabs<T extends string>({ value, onChange, items }: {
   onChange: (next: T) => void;
   items: Array<{ key: T; label: string; count?: number }>;
 }) {
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const select = (index: number) => {
+    const item = items[index];
+    if (!item) return;
+    onChange(item.key);
+    tabRefs.current[index]?.focus();
+  };
+  const onKeyDown = (event: React.KeyboardEvent, index: number) => {
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      select((index + 1) % items.length);
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      select((index - 1 + items.length) % items.length);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      select(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      select(items.length - 1);
+    }
+  };
   return (
     <div className="v-tabs" role="tablist">
-      {items.map((item) => (
+      {items.map((item, index) => (
         <button
           key={item.key}
+          ref={(node) => { tabRefs.current[index] = node; }}
           type="button"
           role="tab"
           aria-selected={value === item.key}
+          tabIndex={value === item.key ? 0 : -1}
           className={`v-tab ${value === item.key ? 'active' : ''}`}
           onClick={() => onChange(item.key)}
+          onKeyDown={(event) => onKeyDown(event, index)}
         >
           {item.label}{typeof item.count === 'number' && <span className="v-tab-count">{item.count}</span>}
         </button>
